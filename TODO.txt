@@ -1,0 +1,2 @@
+1. Maybe SVD file is not a great idea. Some hw registers are described having specific behaviour when
+   read.

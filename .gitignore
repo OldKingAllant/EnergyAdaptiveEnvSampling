@@ -1,0 +1,9 @@
+bluenrg2-programmer
+build
+Crc32Compute/out
+Crc32Compute/Crc32Compute.exe
+gnu-gdb-for-stm32
+gnu-tools-stm32
+programmer
+temp_files
+stlink-gdb-server

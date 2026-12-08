@@ -1,0 +1,40 @@
+{
+    // Use IntelliSense to learn about possible attributes.
+    // Hover to view descriptions of existing attributes.
+    // For more information, visit: https://go.microsoft.com/fwlink/?linkid=830387
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Attach to Microcontroller - ST-Link",
+            "cwd": "${workspaceFolder}",
+            "type": "cortex-debug",
+             //"executable": "${command:cmake.launchTargetPath}",
+            "executable": "${workspaceFolder}/EnergyAdaptiveEnvSampling.elf",
+            "request": "attach",
+            "servertype": "stlink",
+            "device": "BlueNRG-2", //MCU used
+            "interface": "swd",
+            "serialNumber": "0673FF505250827867074841",        //Set ST-Link ID if you use multiple at the same time
+            "runToEntryPoint": "main",
+            //"svdFile": "${workspaceFolder}/SVD/BlueNRG2.svd",
+            "v1": false,               //Change it depending on ST Link version
+            "stm32cubeprogrammer": "${workspaceFolder}/bluenrg2-programmer",
+            "serverpath": "${workspaceFolder}/stlink-gdb-server/ST-LINK_gdbserver",
+            "stlinkPath": "${workspaceFolder}/stlink-gdb-server/ST-LINK_gdbserver",  
+            "armToolchainPath": "${workspaceFolder}/gnu-tools-stm32/bin",
+            "gdbPath":"${workspaceFolder}/gnu-gdb-for-stm32/arm-none-eabi-gdb",
+            "serverArgs": [
+                           "-m","0","-v","-l","31"
+            ],
+            "showDevDebugOutput": "raw",
+            "postAttachCommands": [
+                "source ./gdb-commands/check_flash.gdb",
+                "source ./gdb-commands/flash_control.gdb",
+                "source ./gdb-commands/post_attach.init",
+                "init_attach \"EnergyAdaptiveEnvSampling.bin\" \"EnergyAdaptiveEnvSampling.elf\""
+            ],
+            "preLaunchTask": "program_flash", 
+            "postDebugTask": "reset_mcu"
+        }
+    ]
+}

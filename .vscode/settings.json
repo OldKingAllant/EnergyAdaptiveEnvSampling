@@ -1,0 +1,17 @@
+{
+    "cmake.cmakePath": "cube-cmake",
+    "cmake.configureArgs": [
+        "-DCMAKE_COMMAND=cube-cmake"
+    ],
+    "cmake.preferredGenerators": [
+        "Ninja"
+    ],
+    "clangd.path": "clangd",
+    "C_Cpp.intelliSenseEngine": "disabled",
+    "clangd.arguments": [
+        "-log=verbose",
+        "-pretty", 
+        "--background-index", 
+        "--compile-commands-dir=${workspaceFolder}/build/Debug"
+    ]
+}

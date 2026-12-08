@@ -1,0 +1,18 @@
+{
+    "version": "2.0.0",
+    "tasks": 
+    [
+    {
+        "label": "program_flash",
+        "command": "python",
+        "args": ["./python_scripts/flash_binary.py", "EnergyAdaptiveEnvSampling.bin", "0x10040000"],
+        "type": "shell"
+    },
+    {
+        "label": "reset_mcu",
+        "command": "python",
+        "args": ["./python_scripts/reset_mcu.py"],
+        "type": "shell"
+    }
+    ]
+}
