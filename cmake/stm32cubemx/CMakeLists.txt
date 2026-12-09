@@ -23,8 +23,13 @@ set(MX_Include_Dirs
 )
 
 # STM32CubeMX generated application sources
+set(MX_Application_Inc_Dirs
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/COM
+)
 set(MX_Application_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/main.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/COM/Com.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/SDK_Eval_BlueNRG1/src/SDK_EVAL_Com.c
 )
 
 # STM32 HAL/LL Drivers
@@ -40,7 +45,6 @@ set(STM32_Drivers_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/hal/src/clock.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/BlueNRG1_flash.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/BlueNRG1_uart.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/SDK_Eval_BlueNRG1/src/SDK_EVAL_Com.c
 )
 
 # Drivers Midllewares
@@ -70,6 +74,7 @@ target_link_libraries(STM32_Drivers PUBLIC bluenrg_drivers)
 
 # Add STM32CubeMX generated application sources to the project
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${MX_Application_Src})
+target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${MX_Application_Inc_Dirs})
 
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE ${MX_LINK_DIRS})

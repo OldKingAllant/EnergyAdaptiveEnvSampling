@@ -4,7 +4,6 @@
 #include "hal_types.h"
 #include "sleep.h"
 #include "SDK_EVAL_Led.h"
-#include "SDK_EVAL_Com.h"
 #include "clock.h"
 #include "BlueNRG1_uart.h"
 
@@ -12,6 +11,8 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+
+#include "Com.h"
 
 char __g_COM_buffer[256] = {};
 int ComPrintf(const char* fmt, ...) {
@@ -26,8 +27,7 @@ int ComPrintf(const char* fmt, ...) {
 
     __disable_irq();
     for(size_t index = 0; (written) > index; index++) {
-        while (TRUE == SdkEvalComUARTBusy() || FALSE == UART_GetFlagStatus(UART_FLAG_TXFE)) {}
-        SdkEvalComIOSendData(__g_COM_buffer[index]);
+        COM_Send(__g_COM_buffer[index]);
     }
     __enable_irq();
 
@@ -40,14 +40,12 @@ int main() {
     SdkEvalLedInit(LED1);
     Clock_Init();
 
-    UART_Oversampling(DISABLE);
-    SdkEvalComUartInit(1200);
-    SdkEvalComUartIrqConfig(TRUE);
-
+    COM_Start(1200);
     Clock_Wait(500);
     ComPrintf("========= START =========\n");
 
     while (1) {
+        //ComPrintf("PING\n");
         SdkEvalLedToggle(LED1);
         Clock_Wait(1000);
     }
@@ -58,15 +56,10 @@ void SysTick_Handler() {
 }
 
 void UART_Handler() {
+    if(RESET != UART_GetITStatus(UART_IT_TXFE)) {
+        COM_TX_Fifo_Empty();
+    }
     if(RESET != UART_GetITStatus(UART_IT_RX)) {
-        FlagStatus fe = UART_GetFlagStatus(UART_FLAG_FE);
-        UART_ClearFlag(UART_FLAG_FE);
-        //FlagStatus oe = UART_GetFlagStatus(UART_FLAG_OE);
-        if(SET == fe) {
-            SdkEvalComIOSendData('P');
-        } else {
-            int16_t data = UART_ReceiveData() & 0xFF;
-            SdkEvalComIOSendData((char)data);
-        }
+        COM_RX_Interrupt();
     }
 }

@@ -81,8 +81,8 @@ target_link_libraries(${LOADER_NAME} bluenrg_drivers)
 
 add_custom_command(
     TARGET ${CMAKE_PROJECT_NAME} POST_BUILD 
-    COMMAND mkdir -p ${CMAKE_SOURCE_DIR}/temp_files
-    COMMAND cp ${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_PROJECT_NAME}.elf ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/temp_files
+    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/${CMAKE_PROJECT_NAME}.elf ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/gnu-tools-stm32/bin/arm-none-eabi-objcopy.exe 
         -O binary ${CMAKE_CURRENT_SOURCE_DIR}/${CMAKE_PROJECT_NAME}.elf ${CMAKE_CURRENT_SOURCE_DIR}/${CMAKE_PROJECT_NAME}.bin
     COMMAND ${CMAKE_SOURCE_DIR}/Crc32Compute/Crc32Compute.exe ${CMAKE_CURRENT_SOURCE_DIR}/${CMAKE_PROJECT_NAME}.bin ${CMAKE_CURRENT_SOURCE_DIR}/temp_files/program_crc.gdb
@@ -91,8 +91,8 @@ add_custom_command(
 
 add_custom_command(
     TARGET ${LOADER_NAME} POST_BUILD 
-    COMMAND mkdir -p ${CMAKE_SOURCE_DIR}/temp_files
-    COMMAND cp ${CMAKE_CURRENT_BINARY_DIR}/${LOADER_NAME}.elf ${CMAKE_CURRENT_SOURCE_DIR}
+    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_SOURCE_DIR}/temp_files
+    COMMAND ${CMAKE_COMMAND} -E copy ${CMAKE_CURRENT_BINARY_DIR}/${LOADER_NAME}.elf ${CMAKE_CURRENT_SOURCE_DIR}
     COMMAND python ${CMAKE_CURRENT_SOURCE_DIR}/python_scripts/find_loader_function_bounds.py ${CMAKE_CURRENT_SOURCE_DIR}/gnu-tools-stm32/bin ${LOADER_NAME}.elf 
                 ${CMAKE_CURRENT_SOURCE_DIR}/temp_files/LoaderFunctionBounds.gdb
     VERBATIM
