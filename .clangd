@@ -1,2 +1,5 @@
 CompileFlags:
   Remove: -fstack-usage
+  Add:
+  - "-isystem"
+  - "../../gnu-tools-stm32/arm-none-eabi/include"

@@ -19,16 +19,23 @@ set(MX_Include_Dirs
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/hal/inc
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/inc
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/SDK_Eval_BlueNRG1/inc
-    ${CMAKE_SOURCE_DIR}/gnu-tools-stm32/arm-none-eabi/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../gnu-tools-stm32/arm-none-eabi/include
 )
 
 # STM32CubeMX generated application sources
 set(MX_Application_Inc_Dirs
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/COM
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Util
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/EventQueue
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/MUX
 )
 set(MX_Application_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/main.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/COM/Com.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/EventQueue/EvQueue.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/EventQueue/IntHandlerQueue.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/MUX/CriticalSection.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Util/StackProtection.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/SDK_Eval_BlueNRG1/src/SDK_EVAL_Com.c
 )
 
@@ -84,6 +91,8 @@ target_link_libraries(${CMAKE_PROJECT_NAME} ${MX_LINK_LIBS})
 
 # Add the map file to the list of files to be removed with 'clean' target
 set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES ADDITIONAL_CLEAN_FILES ${CMAKE_PROJECT_NAME}.map)
+
+target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -fstack-protector-strong)
 
 target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -Wl,-Map=${CMAKE_PROJECT_NAME}.map -Wl,--gc-sections)
 target_link_options(${CMAKE_PROJECT_NAME} PRIVATE "SHELL:-T ${CMAKE_SOURCE_DIR}/BlueNRG2.ld")

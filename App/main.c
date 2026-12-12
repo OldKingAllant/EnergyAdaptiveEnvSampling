@@ -12,7 +12,10 @@
 #include <stdint.h>
 #include <stdio.h>
 
+#include "StackProtection.h"
 #include "Com.h"
+#include "EvQueue.h"
+#include "IntHandlerQueue.h"
 
 char __g_COM_buffer[256] = {};
 int ComPrintf(const char* fmt, ...) {
@@ -34,32 +37,69 @@ int ComPrintf(const char* fmt, ...) {
     return 0;
 }
 
-int main() {
-    SystemInit();
-
-    SdkEvalLedInit(LED1);
-    Clock_Init();
-
-    COM_Start(1200);
-    Clock_Wait(500);
-    ComPrintf("========= START =========\n");
-
-    while (1) {
-        //ComPrintf("PING\n");
-        SdkEvalLedToggle(LED1);
-        Clock_Wait(1000);
+BOOL Sleep(uint32_t _ms) {
+    EvQueue_EventID ev_id = EvQueue_InsertEvent(_ms, 0, EvQueue_DoNothingCallback, NULL);
+    if(EV_QUEUE_INVALID_EVENT == ev_id) {
+        return FALSE;
     }
+    //EvQueue_WaitEventOrTimeout(ev_id, _ms);
+    EvQueue_WaitEvent(ev_id);
+    //EvQueue_WaitNextEvent();
+    return TRUE;
 }
 
-void SysTick_Handler() {
-    SysCount_Handler();
+IntHandlerQueue_CallbackReturnCode SystickCallback(IntHandlerQueue_HandlerCallbackUserdata _) {
+    EvQueue_Step();
+    return INT_HANDLER_CALLBACK_CONTINUE_SEARCH;
 }
 
-void UART_Handler() {
+IntHandlerQueue_CallbackReturnCode UartCallback(IntHandlerQueue_HandlerCallbackUserdata _) {
     if(RESET != UART_GetITStatus(UART_IT_TXFE)) {
         COM_TX_Fifo_Empty();
     }
     if(RESET != UART_GetITStatus(UART_IT_RX)) {
         COM_RX_Interrupt();
     }
+    return INT_HANDLER_CALLBACK_CONTINUE_SEARCH;
 }
+
+int main() {
+    SystemInit();
+
+    StackProtector_InitChkGuard();
+    StackProtector_FillStackDefaultValue(0xAA);
+
+    IntHandlerQueue_Init();
+    IntHandlerQueue_AddHandler(INT_HANDLER_SYSTICK, 1, SystickCallback, NULL);
+    IntHandlerQueue_AddHandler(INT_HANDLER_UART, 1, UartCallback, NULL);
+    EvQueue_Init();
+
+    SdkEvalLedInit(LED1);
+    SdkEvalLedInit(LED2);
+
+    Clock_Init();
+
+    COM_Start(1200);
+    COM_SetMode(COM_MODE_CHARS);
+    Sleep(500);
+    ComPrintf("========= START =========\n");
+
+    while (1) {
+        //ComPrintf("PING\n");
+        SdkEvalLedToggle(LED1);
+        Sleep(1000);
+    }
+}
+
+// void SysTick_Handler() {
+//     EvQueue_Step();
+// }
+
+// void UART_Handler() {
+//     if(RESET != UART_GetITStatus(UART_IT_TXFE)) {
+//         COM_TX_Fifo_Empty();
+//     }
+//     if(RESET != UART_GetITStatus(UART_IT_RX)) {
+//         COM_RX_Interrupt();
+//     }
+// }

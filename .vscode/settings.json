@@ -12,6 +12,7 @@
         "-log=verbose",
         "-pretty", 
         "--background-index", 
-        "--compile-commands-dir=${workspaceFolder}/build/Debug"
+        "--compile-commands-dir=${workspaceFolder}/build/Debug",
+        "--query-driver=${workspaceFolder}/gnu-tools-stm32/bin/arm-none-eabi-gcc.exe"
     ]
 }

@@ -11,7 +11,7 @@
     {
         "label": "reset_mcu",
         "command": "python",
-        "args": ["./python_scripts/reset_mcu.py"],
+        "args": ["./python_scripts/reset_mcu.py", "stack-usage", "0xC00", "0xAA"],
         "type": "shell"
     }
     ]

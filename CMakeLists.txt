@@ -36,6 +36,11 @@ enable_language(C ASM)
 # Create an executable object type
 add_executable(${CMAKE_PROJECT_NAME})
 
+include_directories(
+    SYSTEM
+    "${CMAKE_SOURCE_DIR}/gnu-tools-stm32/arm-none-eabi/include"
+)
+
 set(LOADER_NAME "loader")
 add_executable(${LOADER_NAME})
 

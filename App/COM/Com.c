@@ -6,13 +6,16 @@
 #include "BlueNRG1_uart.h"
 #include "hal_types.h"
 #include "misc.h"
+
 #include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+#include <stdlib.h>
 
 ///////////////////////////////////////////////////
 
 /**
-    Internal function definitions. Still exposed for
-    manual control
+    Internal function definitions.
  */
 
 /// Enable UART and GPIO clock in sys_ctrl
@@ -24,9 +27,25 @@ void COM_RedirectGPIO();
 void COM_EnableInterrupt();
 void COM_DisableInterrupt();
 
-///////////////////////////////////////////////////
+static BOOL g_com_enabled                        = FALSE;
+static COM_ProcessInputCallback g_input_callback = NULL;
+static COM_Mode g_mode                           = COM_MODE_CHARS;
+static COM_Error g_error                         = COM_ERROR_NONE;
 
-static BOOL g_com_enabled = FALSE;
+static uint8_t g_recv_buffer[COM_RECV_BUFFER_SIZE];
+static uint8_t g_send_buffer[COM_SEND_BUFFER_SIZE];
+
+static uint32_t g_recv_head = 0;
+static uint32_t g_recv_tail = 0;
+
+static uint32_t g_send_head = 0;
+static uint32_t g_send_tail = 0;
+
+#define COM_IS_RECV_BUFFER_EMPTY (g_recv_head == g_recv_tail)
+#define COM_IS_RECV_BUFFER_FULL (g_recv_head + 1 == g_recv_tail)
+
+#define COM_IS_SEND_BUFFER_EMPTY (g_send_head == g_send_tail)
+#define COM_IS_SEND_BUFFER_FULL (g_send_head + 1 == g_send_tail)
 
 #define UART_RX_PIN GPIO_Pin_11
 #define UART_TX_PIN GPIO_Pin_8
@@ -68,10 +87,34 @@ __attribute__((always_inline)) inline void COM_DisableInterrupt() {
     UART_ITConfig(UART_IT_RX | UART_IT_TXFE, DISABLE);
 }
 
+/// Quickly disable only the RX interrupt for a 'critical section' 
+/// while working on COM state
+__attribute__((always_inline)) inline void COM_DisableRecvInterrupt() {
+    UART_ITConfig(UART_IT_RX, DISABLE);
+}
+
+/// Re-enable recv interrupt
+__attribute__((always_inline)) inline void COM_EnableRecvInterrupt() {
+    UART_ITConfig(UART_IT_RX, DISABLE);
+}
+
+void COM_SetErrorFlags(COM_Error _flags);
+
+///////////////////////////////////////////////////
+
 void COM_Start(uint32_t _baud_rate) {
     if(g_com_enabled) {
         return;
     }
+
+    g_recv_head = 0;
+    g_recv_tail = 0;
+    g_send_head = 0;
+    g_send_tail = 0;
+
+    memset(g_recv_buffer, 0x00, COM_RECV_BUFFER_SIZE);
+    memset(g_send_buffer, 0xAA, COM_SEND_BUFFER_SIZE);
+
     COM_EnableClock();
     COM_RedirectGPIO();
 
@@ -98,11 +141,11 @@ void COM_Stop() {
     if(!g_com_enabled) {
         return;
     }
+    g_com_enabled = FALSE;
     UART_Cmd(DISABLE);
     COM_DisableInterrupt();
     UART_DeInit();
     COM_DisableClock();
-    g_com_enabled = FALSE;
 }
 
 BOOL COM_IsEnabled() {
@@ -120,17 +163,159 @@ COM_OperationResult COM_Send(uint8_t _byte) {
 }
 
 void COM_TX_Fifo_Empty() {
+    if(!COM_IsEnabled()) {
+        return;
+    }
     UART_ClearITPendingBit(UART_IT_TXFE);
 }
 
 void COM_RX_Interrupt() {
-    FlagStatus fe = UART_GetFlagStatus(UART_FLAG_FE);
-    UART_ClearFlag(UART_FLAG_FE);
-    //FlagStatus oe = UART_GetFlagStatus(UART_FLAG_OE);
-    if(SET == fe) {
-        COM_Send('P');
+    if(!COM_IsEnabled()) {
+        return;
+    }
+
+    COM_Error any_error = COM_ERROR_NONE;
+    if(
+        UART_GetFlagStatus(UART_FLAG_FE) ||
+        UART_GetFlagStatus(UART_FLAG_PE)
+        ) {
+        any_error |= COM_ERROR_CORRUPT;
+    }
+    UART_ClearFlag(UART_FLAG_FE | UART_FLAG_PE | UART_FLAG_BE);
+
+    uint8_t data = (uint8_t)(UART_ReceiveData() & 0xFF);
+    if(COM_MODE_CHARS == g_mode && 0 == (any_error & COM_ERROR_CORRUPT)) { 
+        // We interpret input as chars and no errors occurred,
+        // so we echo back to the sender
+        COM_Send(data);
+    }
+
+    if(g_input_callback) {
+        // Callback is set, do not use buffer
+        g_input_callback(data, any_error);
+        return;
+    }
+
+    // Buffered mode, simply ignore corrupt bytes
+    if(COM_ERROR_CORRUPT == (any_error & COM_ERROR_CORRUPT)) {
+        //COM_SetErrorFlags(any_error);
+        return;
+    }
+
+    if(COM_IS_RECV_BUFFER_FULL) { // We're about to overwrite received data
+        any_error |= COM_ERROR_INPUT_OVERRUN;
+        g_recv_tail++; // Move tail, otherwise next time the input buffer is read
+                       // we will read new data followed by old data
+        if(g_recv_tail >= COM_RECV_BUFFER_SIZE) {
+            g_recv_tail = 0;
+        }
+    }
+
+    g_recv_buffer[g_recv_head++] = data;
+    if(g_recv_head >= COM_RECV_BUFFER_SIZE) {
+        g_recv_head = 0;
+    }
+
+    COM_SetErrorFlags(any_error);
+}
+
+/// Use only with interrupt disabled
+uint32_t COM_GetCurrentRecvLen() {
+    if(g_recv_head >= g_recv_tail) {
+        return (g_recv_head - g_recv_tail);
     } else {
-        int16_t data = UART_ReceiveData() & 0xFF;
-        COM_Send((char)data);
+        return (COM_RECV_BUFFER_SIZE - g_recv_tail) + g_recv_head;
     }
 }
+
+COM_Error COM_RecvNonblocking(uint8_t* _buf, uint32_t _wanted_len, uint32_t* _actual_len) {
+    if(!COM_IsEnabled()) {
+        return COM_ERROR_NOT_INIT;
+    }
+
+    COM_DisableRecvInterrupt();
+
+    if(COM_IS_RECV_BUFFER_EMPTY) {
+        *_actual_len = 0;
+        return COM_ERROR_NONE;
+    }
+
+    COM_Error curr_error = g_error;
+
+    uint32_t curr_len = COM_GetCurrentRecvLen();
+    uint32_t to_read = (_wanted_len > curr_len) ? curr_len : _wanted_len;
+    uint32_t end_pos = g_recv_tail + to_read;
+
+    if(end_pos > COM_RECV_BUFFER_SIZE) {
+        uint32_t len_first_part = COM_RECV_BUFFER_SIZE - g_recv_tail;
+        uint32_t len_second_part = (end_pos) - COM_RECV_BUFFER_SIZE;
+        memcpy(_buf, g_recv_buffer + g_recv_tail, len_first_part);
+        memcpy(_buf + len_first_part, g_recv_buffer, len_second_part);
+    } else {
+        memcpy(_buf, g_recv_buffer + g_recv_tail, to_read);
+    }
+    *_actual_len = to_read;
+
+    g_recv_tail += to_read;
+    g_recv_tail %= COM_RECV_BUFFER_SIZE;
+
+    COM_EnableRecvInterrupt();
+
+    return curr_error;
+}
+
+COM_Error COM_RecvBlocking(uint8_t* _buf, uint32_t _wanted_len, uint32_t* _actual_len, uint32_t _timeout) {
+    if(!COM_IsEnabled()) {
+        return COM_ERROR_NOT_INIT;
+    }
+
+    COM_Error any_error = COM_RecvNonblocking(_buf, _wanted_len, _actual_len);
+    if(*_actual_len == _wanted_len) {
+        return any_error;
+    }
+
+    _buf += *_actual_len;
+    _wanted_len -= *_actual_len;
+
+    return any_error;
+}
+
+///////////////////////////////////////////////////////
+
+/*
+    Setters/getters
+*/
+
+COM_ProcessInputCallback COM_GetInputCallback() {
+    return g_input_callback;
+}
+
+void COM_SetInputCallback(COM_ProcessInputCallback _callback) {
+    g_input_callback = _callback;
+}
+
+COM_Mode COM_GetMode() {
+    return g_mode;
+}
+
+void COM_SetMode(COM_Mode _mode) {
+    g_mode = _mode;
+}
+
+COM_Error COM_GetErrors() {
+    return g_error;
+}
+
+COM_Error COM_GetErrorFlags(COM_Error _flags) {
+    return g_error & _flags;
+}
+
+void COM_ClearErrorFlags(COM_Error _flags) {
+    g_error &= ~_flags;
+}
+
+void COM_SetErrorFlags(COM_Error _flags) {
+    g_error |= _flags;
+}
+
+///////////////////////////////////////////////////////

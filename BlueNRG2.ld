@@ -360,6 +360,7 @@ SECTIONS
   CSTACK (ORIGIN(REGION_RAM) + LENGTH(REGION_RAM) - _Min_Stack_Size) (NOLOAD) :
   {
     . = ALIGN(4);
+    _sstack = .;
     _estack = . + _Min_Stack_Size;         /* define a global symbol at bss end */
     . = ALIGN(4);
   } > REGION_RAM
