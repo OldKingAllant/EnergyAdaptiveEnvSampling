@@ -1,6 +1,7 @@
 #include "IntHandlerQueue.h"
 #include "CriticalSection.h"
 
+#include "core_cmInstr.h"
 #include "hal_types.h"
 #include <stdint.h>
 
@@ -90,6 +91,10 @@ void IntHandlerQueue_Init() {
 
         chain->free_list = &chain->slots[0];
     }
+
+    // Mainly a hint to the compiler to NOT
+    // move the g_is_init assignment above
+    __DSB();
 
     g_is_init = TRUE;
 }
@@ -224,12 +229,18 @@ BOOL IntHandlerQueue_RemoveHandler(IntHandlerQueue_SupportedIRQs _irq_type, IntH
         return FALSE;
     }
 
+    CRITICAL_SECTION_BEGIN();
+
+    // Cannot do ChangePrio in its own critical section, but must fuse both ChangePrio 
+    // and Pop/Push in the same crit. section, otherwise an IRQ may happen
+    // after moving the handler to the top of its queue, but before
+    // removing it
+
     BOOL move_successfull = IntHandlerQueue_ChangePrio(_irq_type, _handler_id, INT_HANDLER_QUEUE_PRIO_RESERVED);
     if(!move_successfull) {
+        CRITICAL_SECTION_END();
         return FALSE;
     }
-
-    CRITICAL_SECTION_BEGIN();
 
     IntHandlerQueue_Handler* slot = IntHandlerQueue_PopUsedSlot(_irq_type);
     IntHandlerQueue_PushFreeSlot(_irq_type, slot);

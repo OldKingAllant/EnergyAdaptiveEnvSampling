@@ -1,5 +1,6 @@
 #include "EvQueue.h"
 #include "CriticalSection.h"
+#include "core_cmInstr.h"
 #include "hal_types.h"
 
 #include <stdint.h>
@@ -73,6 +74,8 @@ void EvQueue_Init() {
     g_event_reinserted = FALSE;
     g_reinsert_prio = 0;
     g_reinsert_expire_time = 0;
+
+    __DSB();
 
     g_is_init = TRUE;
 }
@@ -311,7 +314,12 @@ EvQueue_WaitResult EvQueue_WaitEvent(EvQueue_EventID _ev_id) {
         return EV_QUEUE_NOT_INIT;
     }
 
-    //TODO: Verify that the sytick interrupt is enabled
+    // The following is OK. 
+    // We assume the SYSTICK interrupt to be active,
+    // so even if we miss an IRQ between EvQueue_ContainsID
+    // and WaitForInterrupt, we will still be woken up
+    // by the next interrupt. This may result in overshooting
+    // the event expiration by one SYSTICK, but that is ok
 
     CRITICAL_SECTION_BEGIN();
     BOOL has_event = EvQueue_ContainsID(_ev_id);
@@ -338,8 +346,6 @@ EvQueue_WaitResult EvQueue_WaitEventOrTimeout(EvQueue_EventID _ev_id, uint32_t _
     if(!g_is_init) {
         return EV_QUEUE_NOT_INIT;
     }
-
-    //TODO: Verify that the systick interrupt is enabled
 
     CRITICAL_SECTION_BEGIN();
     BOOL has_event = EvQueue_ContainsID(_ev_id);
@@ -413,6 +419,8 @@ EvQueue_WaitResult EvQueue_WaitNextEvent() {
         first_event = g_event_used_list->ev_id;
         CRITICAL_SECTION_END();
     }
+
+    CRITICAL_SECTION_END();
 
     return EV_QUEUE_SUCCESS;
 }
