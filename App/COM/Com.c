@@ -165,6 +165,9 @@ BOOL COM_IsEnabled() {
     return g_com_enabled;
 }
 
+////////////////////////////////////////////////////////////////////////////////////
+/// Send methods
+
 COM_OperationResult COM_Send(uint8_t _byte) {
     if(!COM_IsEnabled()) {
         return COM_FAIL;
@@ -331,6 +334,9 @@ COM_Error COM_PutcAsync(uint8_t _byte) {
 COM_Error COM_Putc(uint8_t _byte) {
     return COM_Puts((const uint8_t*)&_byte, 1);
 }
+
+/////////////////////////////////////////////////////////////////////
+/// Receive methods
 
 void COM_RX_Interrupt() {
     if(!COM_IsEnabled()) {
