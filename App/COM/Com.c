@@ -1,4 +1,6 @@
 #include "Com.h"
+#include "CriticalSection.h"
+#include "EvQueue.h"
 
 #include "BlueNRG1.h"
 #include "BlueNRG1_gpio.h"
@@ -95,7 +97,18 @@ __attribute__((always_inline)) inline void COM_DisableRecvInterrupt() {
 
 /// Re-enable recv interrupt
 __attribute__((always_inline)) inline void COM_EnableRecvInterrupt() {
-    UART_ITConfig(UART_IT_RX, DISABLE);
+    UART_ITConfig(UART_IT_RX, ENABLE);
+}
+
+/// Quickly disable only the TXFE interrupt for a 'critical section' 
+/// while working on COM state
+__attribute__((always_inline)) inline void COM_DisableTxFeInterrupt() {
+    UART_ITConfig(UART_IT_TXFE, DISABLE);
+}
+
+/// Re-enable txfe interrupt
+__attribute__((always_inline)) inline void COM_EnableTxFeInterrupt() {
+    UART_ITConfig(UART_IT_TXFE, ENABLE);
 }
 
 void COM_SetErrorFlags(COM_Error _flags);
@@ -166,7 +179,157 @@ void COM_TX_Fifo_Empty() {
     if(!COM_IsEnabled()) {
         return;
     }
-    UART_ClearITPendingBit(UART_IT_TXFE);
+
+    if(COM_IS_SEND_BUFFER_EMPTY) {
+        UART_ClearITPendingBit(UART_IT_TXFE);
+        return;
+    }
+
+    while (!COM_IS_SEND_BUFFER_EMPTY && RESET == UART_GetFlagStatus(UART_FLAG_TXFF)) {
+        uint8_t curr_byte = g_send_buffer[g_send_tail++];
+        UART_SendData((uint16_t)curr_byte);
+    }
+}
+
+BOOL COM_IsSendIdle() {
+    if(!COM_IsEnabled()) {
+        return TRUE;
+    }
+
+    COM_DisableTxFeInterrupt();
+
+    BOOL is_emtpy = COM_IS_SEND_BUFFER_EMPTY &&
+        (RESET == UART_GetFlagStatus(UART_FLAG_BUSY)) &&
+        (SET == UART_GetFlagStatus(UART_FLAG_TXFE));
+
+    COM_EnableTxFeInterrupt();
+
+    return is_emtpy;
+}
+
+COM_Error COM_FLush() {
+    if(!COM_IsEnabled()) {
+        return COM_ERROR_NOT_INIT;
+    }
+
+    while (!COM_IsSendIdle()) {
+        WaitForInterrupt();
+    }
+
+    return COM_ERROR_NONE;
+}
+
+uint32_t COM_GetCurrentSendLen() {
+    if(g_send_head >= g_send_tail) {
+        return (g_send_head - g_send_tail);
+    } else {
+        return (COM_SEND_BUFFER_SIZE - g_send_tail) + g_send_head;
+    }
+}
+
+/// Copy min(_len, COM_SEND_BUFFER_SIZE-COM_GetCurrentSendLen()) from _buf to 
+/// the output buffer and return the number of copied bytes
+uint32_t COM_CopyToSendBuffer(const uint8_t* _buf, uint32_t _len) {
+    uint32_t curr_buf_size = COM_GetCurrentSendLen();
+    uint32_t copy_upper_bound = COM_SEND_BUFFER_SIZE - curr_buf_size;
+    uint32_t to_copy = (_len > copy_upper_bound) ? copy_upper_bound : _len;
+
+    uint32_t copy_end = g_send_head + to_copy;
+
+    if(copy_end > COM_SEND_BUFFER_SIZE) {
+        uint32_t len_first_part = COM_SEND_BUFFER_SIZE - g_send_head;
+        uint32_t len_second_part = (copy_end) - COM_SEND_BUFFER_SIZE;
+        
+        memcpy(g_send_buffer + g_send_head, _buf, len_first_part);
+        memcpy(g_send_buffer, _buf + len_first_part, len_second_part);
+    } else {
+        memcpy(g_send_buffer + g_send_head, _buf, to_copy);
+    }
+
+    g_send_head += to_copy;
+
+    return to_copy;
+}
+
+COM_Error COM_PutsAsync(const uint8_t* _buf, uint32_t _len) {
+    if(!COM_IsEnabled()) {
+        return COM_ERROR_NOT_INIT;
+    }
+
+    if(0 == _len) {
+        return COM_ERROR_NONE;
+    }
+
+    if(NULL == _buf) {
+        return COM_ERROR_NULL_PTR;
+    }
+
+    while (_len) {
+        // Disable TXFE int to allow
+        // reading buffer head and tail
+        COM_DisableTxFeInterrupt(); 
+
+        while (COM_IS_SEND_BUFFER_FULL) {
+            NVIC_SetPendingIRQ(UART_IRQn);
+            COM_EnableTxFeInterrupt();
+            WaitForInterrupt();
+            // Redisable TXFE for buffer-buffer copy
+            COM_DisableTxFeInterrupt();
+        }
+
+        // The TXFE interrupt may have been disabled,
+        // but the manually set pending IRQ may 
+        // be triggered as a separate interrupt,
+        // so we will mask all interrupts just
+        // to make sure
+        CRITICAL_SECTION_BEGIN();
+        uint32_t written = COM_CopyToSendBuffer(_buf, _len);
+        _buf += written;
+        _len -= written;
+        CRITICAL_SECTION_END();
+    }
+
+    CRITICAL_SECTION_BEGIN();
+    BOOL is_send_process_stopped = UART_GetFlagStatus(UART_FLAG_TXFE);
+
+    if(is_send_process_stopped) {
+        // Manually start output,
+        // otherwise it will never start
+        // on its own
+        NVIC_SetPendingIRQ(UART_IRQn);
+    }
+    CRITICAL_SECTION_END();
+    
+    COM_EnableTxFeInterrupt();
+
+    return COM_ERROR_NONE;
+}
+
+COM_Error COM_Puts(const uint8_t* _buf, uint32_t _len) {
+    if(!COM_IsEnabled()) {
+        return COM_ERROR_NOT_INIT;
+    }
+
+    if(0 == _len) {
+        return COM_ERROR_NONE;
+    }
+
+    if(NULL == _buf) {
+        return COM_ERROR_NULL_PTR;
+    }
+
+    COM_Error maybe_err = COM_PutsAsync(_buf, _len);
+    maybe_err |= COM_FLush();
+
+    return maybe_err;
+}
+
+COM_Error COM_PutcAsync(uint8_t _byte) {
+    return COM_PutsAsync((const uint8_t*)&_byte, 1);
+}
+
+COM_Error COM_Putc(uint8_t _byte) {
+    return COM_Puts((const uint8_t*)&_byte, 1);
 }
 
 void COM_RX_Interrupt() {
@@ -187,7 +350,7 @@ void COM_RX_Interrupt() {
     if(COM_MODE_CHARS == g_mode && 0 == (any_error & COM_ERROR_CORRUPT)) { 
         // We interpret input as chars and no errors occurred,
         // so we echo back to the sender
-        COM_Send(data);
+        COM_PutcAsync(data);
     }
 
     if(g_input_callback) {
@@ -233,6 +396,14 @@ COM_Error COM_RecvNonblocking(uint8_t* _buf, uint32_t _wanted_len, uint32_t* _ac
         return COM_ERROR_NOT_INIT;
     }
 
+    if(0 == _wanted_len) {
+        return COM_ERROR_NONE;
+    }
+
+    if(NULL == _buf) {
+        return COM_ERROR_NULL_PTR;
+    }
+
     COM_DisableRecvInterrupt();
 
     if(COM_IS_RECV_BUFFER_EMPTY) {
@@ -241,6 +412,8 @@ COM_Error COM_RecvNonblocking(uint8_t* _buf, uint32_t _wanted_len, uint32_t* _ac
     }
 
     COM_Error curr_error = g_error;
+
+    g_error = COM_ERROR_NONE;
 
     uint32_t curr_len = COM_GetCurrentRecvLen();
     uint32_t to_read = (_wanted_len > curr_len) ? curr_len : _wanted_len;
@@ -254,7 +427,7 @@ COM_Error COM_RecvNonblocking(uint8_t* _buf, uint32_t _wanted_len, uint32_t* _ac
     } else {
         memcpy(_buf, g_recv_buffer + g_recv_tail, to_read);
     }
-    *_actual_len = to_read;
+    *_actual_len += to_read;
 
     g_recv_tail += to_read;
     g_recv_tail %= COM_RECV_BUFFER_SIZE;
@@ -264,9 +437,22 @@ COM_Error COM_RecvNonblocking(uint8_t* _buf, uint32_t _wanted_len, uint32_t* _ac
     return curr_error;
 }
 
+void COM_RecvTimeoutCallback(EvQueue_EventCallbackUserData _flag_ptr) {
+    BOOL* flag = (BOOL*)_flag_ptr;
+    *flag = TRUE;
+}
+
 COM_Error COM_RecvBlocking(uint8_t* _buf, uint32_t _wanted_len, uint32_t* _actual_len, uint32_t _timeout) {
     if(!COM_IsEnabled()) {
         return COM_ERROR_NOT_INIT;
+    }
+
+    if(0 == _wanted_len) {
+        return COM_ERROR_NONE;
+    }
+
+    if(NULL == _buf) {
+        return COM_ERROR_NULL_PTR;
     }
 
     COM_Error any_error = COM_RecvNonblocking(_buf, _wanted_len, _actual_len);
@@ -276,6 +462,28 @@ COM_Error COM_RecvBlocking(uint8_t* _buf, uint32_t _wanted_len, uint32_t* _actua
 
     _buf += *_actual_len;
     _wanted_len -= *_actual_len;
+
+    BOOL timeout_flag = FALSE;
+    EvQueue_EventID ev_id = EvQueue_InsertEvent(_timeout, 1, COM_RecvTimeoutCallback, (EvQueue_EventCallbackUserData)&timeout_flag);
+    if(EV_QUEUE_INVALID_EVENT == ev_id) {
+        return any_error | COM_ERROR_EVENT_ERROR;
+    }
+
+    while (!timeout_flag) {
+        WaitForInterrupt();
+
+        any_error |= COM_RecvNonblocking(_buf, _wanted_len, _actual_len);
+        if(*_actual_len == _wanted_len) {
+            break;
+        }
+
+        _buf += *_actual_len;
+        _wanted_len -= *_actual_len;
+    }
+
+    if(!timeout_flag) {
+        EvQueue_RemoveEvent(ev_id);
+    }
 
     return any_error;
 }

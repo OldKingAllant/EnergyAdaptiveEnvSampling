@@ -1,12 +1,14 @@
-import subprocess, shlex, sys
+import subprocess, shlex, sys, os
 
 def calc_stack_usage(stack_size: int, fill_byte: int):
     STACK_BASE = 0x20006000
     STACK_END = STACK_BASE - stack_size
     DUMP_PATH = './temp_files/stack.bin'
-    result = subprocess.Popen(shlex.split(f"./bluenrg2-programmer/STM32_Programmer_CLI.exe -c ID=0 SWD SWCLK=10 -Q -Dump {STACK_END} {stack_size} {DUMP_PATH}"), 
-                     stdout=sys.stdout, stderr=sys.stderr).wait()
-    if result != 0:
+    
+    proc = subprocess.Popen(shlex.split(f"./bluenrg2-programmer/STM32_Programmer_CLI.exe -c ID=0 SWD SWCLK=10 -Q -Dump {STACK_END} {stack_size} {DUMP_PATH}"), 
+                     stdout=sys.stdout, stderr=sys.stderr, stdin=subprocess.PIPE)
+    proc.communicate(input=b'Y')
+    if proc.returncode != 0:
         print("Dump failed")
         return
     

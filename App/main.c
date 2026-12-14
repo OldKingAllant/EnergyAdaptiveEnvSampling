@@ -28,11 +28,13 @@ int ComPrintf(const char* fmt, ...) {
         return -1;
     }
 
-    __disable_irq();
-    for(size_t index = 0; (written) > index; index++) {
-        COM_Send(__g_COM_buffer[index]);
-    }
-    __enable_irq();
+    COM_Puts((uint8_t*)__g_COM_buffer, written);
+
+    //__disable_irq();
+    //for(size_t index = 0; (written) > index; index++) {
+    //    COM_Send(__g_COM_buffer[index]);
+    //}
+    //__enable_irq();
 
     return 0;
 }
@@ -42,13 +44,13 @@ BOOL Sleep(uint32_t _ms) {
     if(EV_QUEUE_INVALID_EVENT == ev_id) {
         return FALSE;
     }
-    //EvQueue_WaitEventOrTimeout(ev_id, _ms);
+
     EvQueue_WaitEvent(ev_id);
-    //EvQueue_WaitNextEvent();
     return TRUE;
 }
 
 IntHandlerQueue_CallbackReturnCode SystickCallback(IntHandlerQueue_HandlerCallbackUserdata _) {
+    SysCount_Handler();
     EvQueue_Step();
     return INT_HANDLER_CALLBACK_CONTINUE_SEARCH;
 }
@@ -57,8 +59,13 @@ IntHandlerQueue_CallbackReturnCode UartCallback(IntHandlerQueue_HandlerCallbackU
     if(RESET != UART_GetITStatus(UART_IT_TXFE)) {
         COM_TX_Fifo_Empty();
     }
-    if(RESET != UART_GetITStatus(UART_IT_RX)) {
+    else if(RESET != UART_GetITStatus(UART_IT_RX)) {
         COM_RX_Interrupt();
+    } 
+    else {
+        // Should be caused by a wakeup signal 
+        // from COM_PutsAsync
+        COM_TX_Fifo_Empty();
     }
     return INT_HANDLER_CALLBACK_CONTINUE_SEARCH;
 }

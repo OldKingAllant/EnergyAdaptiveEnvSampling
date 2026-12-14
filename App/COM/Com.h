@@ -36,7 +36,14 @@ typedef enum {
     COM_ERROR_INPUT_OVERRUN  = 2,
     /// Some bytes in the output buffer have been overwritten
     COM_ERROR_OUTPUT_OVERRUN = 4,
-    COM_ERROR_NOT_INIT = 8
+    /// Tried to use a function while not init
+    COM_ERROR_NOT_INIT = 8,
+    /// Blocking function went in timeout
+    COM_ERROR_TIMEOUT = 16,
+    /// Could not create an event
+    COM_ERROR_EVENT_ERROR = 32,
+    /// Passed NULL ptr to a function
+    COM_ERROR_NULL_PTR = 64
 } COM_Error;
 
 /// Callback for received data. Params are the received byte
@@ -94,11 +101,29 @@ COM_Error COM_GetErrorFlags(COM_Error _flags);
 void COM_ClearErrorFlags(COM_Error _flags);
 
 /// Read up to _wanted_len bytes from the input buffer without waiting for it
-/// to actually fill up
+/// to actually fill up. _actual_len is not substituted with the number of read
+/// bytes, but it is instead accumulated. Clears error flags
 COM_Error COM_RecvNonblocking(uint8_t* _buf, uint32_t _wanted_len, uint32_t* _actual_len);
 
-/// Read _wanted_len bytes, block until either all are recived or timer expires
+/// Read _wanted_len bytes, block until either all are recived or timer expires. Clears
+/// error flags
 COM_Error COM_RecvBlocking(uint8_t* _buf, uint32_t _wanted_len, uint32_t* _actual_len, uint32_t _timeout);
+
+/// Return TRUE if all bytes have been sent
+BOOL COM_IsSendIdle();
+
+/// Wait for all bytes to be sent
+COM_Error COM_Flush();
+
+/// Send entire buffer asynchronously. Make sure that 
+/// interrupts are enabled
+COM_Error COM_PutsAsync(const uint8_t* _buf, uint32_t _len);
+
+COM_Error COM_Puts(const uint8_t* _buf, uint32_t _len);
+
+COM_Error COM_PutcAsync(uint8_t _byte);
+
+COM_Error COM_Putc(uint8_t _byte);
 
 #endif
 
