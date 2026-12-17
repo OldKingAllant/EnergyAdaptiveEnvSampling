@@ -7,3 +7,5 @@ gnu-tools-stm32
 programmer
 temp_files
 stlink-gdb-server
+FormatTests/.vs
+FormatTests/out

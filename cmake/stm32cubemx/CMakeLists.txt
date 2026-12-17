@@ -36,7 +36,8 @@ set(MX_Application_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/EventQueue/IntHandlerQueue.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/MUX/CriticalSection.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Util/StackProtection.c
-    ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/SDK_Eval_BlueNRG1/src/SDK_EVAL_Com.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Util/StringFormat.c
+    #${CMAKE_CURRENT_SOURCE_DIR}/../../Library/SDK_Eval_BlueNRG1/src/SDK_EVAL_Com.c
 )
 
 # STM32 HAL/LL Drivers

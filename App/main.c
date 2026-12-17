@@ -16,12 +16,15 @@
 #include "Com.h"
 #include "EvQueue.h"
 #include "IntHandlerQueue.h"
+#include "Assert.h"
+#include "StringFormat.h"
 
 char __g_COM_buffer[256] = {};
 int ComPrintf(const char* fmt, ...) {
     va_list params;
     va_start(params, fmt);
-    int written = snprintf(__g_COM_buffer, sizeof(__g_COM_buffer), fmt, params);
+    //int written = snprintf(__g_COM_buffer, sizeof(__g_COM_buffer), fmt, params);
+    int written = FORMAT_SnPrintf(__g_COM_buffer, sizeof(__g_COM_buffer), fmt, params);
     va_end(params);
 
     if(written < 0 || written > sizeof(__g_COM_buffer)) {
@@ -98,15 +101,9 @@ int main() {
     }
 }
 
-// void SysTick_Handler() {
-//     EvQueue_Step();
-// }
 
-// void UART_Handler() {
-//     if(RESET != UART_GetITStatus(UART_IT_TXFE)) {
-//         COM_TX_Fifo_Empty();
-//     }
-//     if(RESET != UART_GetITStatus(UART_IT_RX)) {
-//         COM_RX_Interrupt();
-//     }
-// }
+__attribute__((noreturn)) void assert_fail() {
+    const char ERR_MSG[] = "assert_fail() called";
+    COM_Puts((const uint8_t*)ERR_MSG, sizeof(ERR_MSG));
+    while (TRUE) {}
+}
