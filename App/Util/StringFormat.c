@@ -563,9 +563,9 @@ void FORMAT_WriteNumber(uint64_t _num, uint32_t* _truncate, uint32_t _base, BOOL
     }
 }
 
-uint32_t FORMAT_SnPrintf(char* restrict _dst, uint32_t _dst_len, const char* restrict _fmt, ...) {
+uint32_t FORMAT_vSnPrintf(char* restrict _dst, uint32_t _dst_len, const char* restrict _fmt, va_list _args) {
     va_list args;
-    va_start(args, _fmt);
+    va_copy(args, _args);
 
     uint32_t curr_write_pos = 0;
 
@@ -761,4 +761,12 @@ uint32_t FORMAT_SnPrintf(char* restrict _dst, uint32_t _dst_len, const char* res
     va_end(args);
 
     return curr_write_pos;
+}
+
+uint32_t FORMAT_SnPrintf(char* restrict _dst, uint32_t _dst_len, const char* restrict _fmt, ...) {
+    va_list arg_list;
+    va_start(arg_list, _fmt);
+    uint32_t written = FORMAT_vSnPrintf(_dst, _dst_len, _fmt, arg_list);
+    va_end(arg_list);
+    return written;
 }

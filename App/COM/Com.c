@@ -191,6 +191,7 @@ void COM_TX_Fifo_Empty() {
     while (!COM_IS_SEND_BUFFER_EMPTY && RESET == UART_GetFlagStatus(UART_FLAG_TXFF)) {
         uint8_t curr_byte = g_send_buffer[g_send_tail++];
         UART_SendData((uint16_t)curr_byte);
+        g_send_tail %= COM_SEND_BUFFER_SIZE;
     }
 }
 
@@ -250,6 +251,7 @@ uint32_t COM_CopyToSendBuffer(const uint8_t* _buf, uint32_t _len) {
     }
 
     g_send_head += to_copy;
+    g_send_head %= COM_SEND_BUFFER_SIZE;
 
     return to_copy;
 }

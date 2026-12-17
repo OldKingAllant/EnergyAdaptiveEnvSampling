@@ -4,6 +4,7 @@
 #include "hal_types.h"
 #include "sleep.h"
 #include "SDK_EVAL_Led.h"
+#include "SDK_EVAL_I2C.h"
 #include "clock.h"
 #include "BlueNRG1_uart.h"
 
@@ -18,13 +19,14 @@
 #include "IntHandlerQueue.h"
 #include "Assert.h"
 #include "StringFormat.h"
+#include "HumTempSensor.h"
 
 char __g_COM_buffer[256] = {};
 int ComPrintf(const char* fmt, ...) {
     va_list params;
     va_start(params, fmt);
-    //int written = snprintf(__g_COM_buffer, sizeof(__g_COM_buffer), fmt, params);
-    int written = FORMAT_SnPrintf(__g_COM_buffer, sizeof(__g_COM_buffer), fmt, params);
+    
+    int written = FORMAT_vSnPrintf(__g_COM_buffer, sizeof(__g_COM_buffer), fmt, params);
     va_end(params);
 
     if(written < 0 || written > sizeof(__g_COM_buffer)) {
@@ -32,12 +34,6 @@ int ComPrintf(const char* fmt, ...) {
     }
 
     COM_Puts((uint8_t*)__g_COM_buffer, written);
-
-    //__disable_irq();
-    //for(size_t index = 0; (written) > index; index++) {
-    //    COM_Send(__g_COM_buffer[index]);
-    //}
-    //__enable_irq();
 
     return 0;
 }
@@ -73,6 +69,8 @@ IntHandlerQueue_CallbackReturnCode UartCallback(IntHandlerQueue_HandlerCallbackU
     return INT_HANDLER_CALLBACK_CONTINUE_SEARCH;
 }
 
+#define I2C_FREQUENCY 100000
+
 int main() {
     SystemInit();
 
@@ -87,6 +85,10 @@ int main() {
     SdkEvalLedInit(LED1);
     SdkEvalLedInit(LED2);
 
+    SdkEvalI2CInit(I2C_FREQUENCY);
+
+    HumTempSensor_Init();
+
     Clock_Init();
 
     COM_Start(1200);
@@ -94,10 +96,19 @@ int main() {
     Sleep(500);
     ComPrintf("========= START =========\n");
 
+    uint16_t hum;
+    int16_t temp;
+
     while (1) {
         //ComPrintf("PING\n");
         SdkEvalLedToggle(LED1);
         Sleep(1000);
+        HumTempSensor_GetData(&hum, &temp);
+        uint16_t h_int = hum / 10;
+        uint16_t h_fract = hum % 10;
+        uint16_t t_int = temp / 10;
+        uint16_t t_fract = temp % 10;
+        ComPrintf("Sensor data: T = %d.%d Humidity = %d.%d%%\n", t_int, t_fract, h_int, h_fract);
     }
 }
 

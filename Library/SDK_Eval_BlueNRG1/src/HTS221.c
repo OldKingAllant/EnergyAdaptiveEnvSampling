@@ -909,7 +909,7 @@ HTS221_Error_et HTS221_Get_IrqEnable(void *handle, HTS221_State_et* status)
 void HTS221_assert_failed(uint8_t* file, uint32_t line)
 {
   /* User can add his own implementation to report the file name and line number */
-  printf("Wrong parameters value: file %s on line %d\r\n", file, (int)line);
+  //printf("Wrong parameters value: file %s on line %d\r\n", file, (int)line);
 
   /* Infinite loop */
   while (1)

@@ -28,6 +28,7 @@ set(MX_Application_Inc_Dirs
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Util
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/EventQueue
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/MUX
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Sensor
 )
 set(MX_Application_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/main.c
@@ -37,7 +38,7 @@ set(MX_Application_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/MUX/CriticalSection.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Util/StackProtection.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Util/StringFormat.c
-    #${CMAKE_CURRENT_SOURCE_DIR}/../../Library/SDK_Eval_BlueNRG1/src/SDK_EVAL_Com.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Sensor/HumTempSensor.c
 )
 
 # STM32 HAL/LL Drivers
@@ -48,11 +49,14 @@ set(STM32_Drivers_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/hal/src/miscutil.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/hal/src/sleep.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/SDK_Eval_BlueNRG1/src/SDK_EVAL_Led.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/SDK_Eval_BlueNRG1/src/SDK_EVAL_I2C.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/BlueNRG1_gpio.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/misc.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/hal/src/clock.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/BlueNRG1_flash.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/BlueNRG1_uart.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/BlueNRG1_i2c.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/SDK_Eval_BlueNRG1/src/HTS221.c
 )
 
 # Drivers Midllewares
