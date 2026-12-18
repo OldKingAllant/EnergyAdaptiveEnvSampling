@@ -96,19 +96,39 @@ int main() {
     Sleep(500);
     ComPrintf("========= START =========\n");
 
-    uint16_t hum;
-    int16_t temp;
+    uint16_t prev_hum;
+    int16_t prev_temp;
+    HumTempSensor_GetDataBlocking(&prev_hum, &prev_temp);
 
-    while (1) {
-        //ComPrintf("PING\n");
+    while (TRUE) {
         SdkEvalLedToggle(LED1);
-        Sleep(1000);
-        HumTempSensor_GetData(&hum, &temp);
-        uint16_t h_int = hum / 10;
-        uint16_t h_fract = hum % 10;
-        uint16_t t_int = temp / 10;
-        uint16_t t_fract = temp % 10;
+
+        uint32_t time_delta = HumTempSensor_GetOdrTimeDelta();
+        if(HUM_TEMP_SENSOR_TIME_DELTA_INF == time_delta) {
+            // This should not be possible
+            ComPrintf("HumTempSensor_GetOdrTimeDelta() returned -1, continue with 1s delay\n");
+            time_delta = 1000;
+        }
+        Sleep(time_delta);
+
+        uint16_t curr_hum;
+        int16_t curr_temp;
+
+        HumTempSensor_GetDataBlocking(&curr_hum, &curr_temp);
+        uint16_t h_int = curr_hum / 10;
+        uint16_t h_fract = curr_hum % 10;
+        uint16_t t_int = curr_temp / 10;
+        uint16_t t_fract = curr_temp % 10;
         ComPrintf("Sensor data: T = %d.%d Humidity = %d.%d%%\n", t_int, t_fract, h_int, h_fract);
+
+        HumTempSensor_OdrLevel curr_level = HumTempSensor_GetCurrOdrLevel();
+        HumTempSensor_SetOdrLevelFromDelta(prev_temp, curr_temp);
+        if(HumTempSensor_GetCurrOdrLevel() != curr_level) {
+            ComPrintf("Odr level changed: %d to %d\n", curr_level, HumTempSensor_GetCurrOdrLevel());
+        }
+
+        prev_hum = curr_hum;
+        prev_temp = curr_temp;
     }
 }
 
