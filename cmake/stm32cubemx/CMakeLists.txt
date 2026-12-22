@@ -7,8 +7,8 @@ set(MX_Defines_Syms
 	HS_SPEED_XTAL=HS_SPEED_XTAL_32MHZ
     LS_SOURCE=LS_SOURCE_EXTERNAL_32KHZ
     SMPS_INDUCTOR=SMPS_INDUCTOR_10uH
-    BLE_STACK_CONFIGURATION=BLE_STACK_FULL_CONFIGURATION
     BLUENRG_TILE
+    BLE_STACK_CONFIGURATION=BLE_STACK_BASIC_CONFIGURATION 
     $<$<CONFIG:Debug>:DEBUG>
 )
 
@@ -19,6 +19,8 @@ set(MX_Include_Dirs
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/hal/inc
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/inc
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/SDK_Eval_BlueNRG1/inc
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/Bluetooth_LE/inc
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BLE_Application/layers_inc
     ${CMAKE_CURRENT_SOURCE_DIR}/../../gnu-tools-stm32/arm-none-eabi/include
 )
 
@@ -29,6 +31,7 @@ set(MX_Application_Inc_Dirs
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/EventQueue
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/MUX
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Sensor
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/BLE
 )
 set(MX_Application_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/main.c
@@ -39,6 +42,7 @@ set(MX_Application_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Util/StackProtection.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Util/StringFormat.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Sensor/HumTempSensor.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/BLE/BleSensor.c
 )
 
 # STM32 HAL/LL Drivers
@@ -56,7 +60,10 @@ set(STM32_Drivers_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/BlueNRG1_flash.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/BlueNRG1_uart.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/BlueNRG1_i2c.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/BlueNRG1_pka.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/SDK_Eval_BlueNRG1/src/HTS221.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/hal/src/osal.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/Bluetooth_LE/src/stack_user_cfg.c
 )
 
 # Drivers Midllewares
@@ -90,9 +97,11 @@ target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE ${MX_Application_Inc_Di
 
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE ${MX_LINK_DIRS})
+target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/cryptolib)
+target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/Bluetooth_LE/library)
 
 # Add libraries to the project
-target_link_libraries(${CMAKE_PROJECT_NAME} ${MX_LINK_LIBS})
+target_link_libraries(${CMAKE_PROJECT_NAME} ${MX_LINK_LIBS} crypto bluenrg1_stack)
 
 # Add the map file to the list of files to be removed with 'clean' target
 set_target_properties(${CMAKE_PROJECT_NAME} PROPERTIES ADDITIONAL_CLEAN_FILES ${CMAKE_PROJECT_NAME}.map)

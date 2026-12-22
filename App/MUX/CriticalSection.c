@@ -23,7 +23,6 @@ void ExitCriticalSection() {
         return;
     }
     __set_PRIMASK(g_primask);
-    __enable_irq();
 }
 
 void WaitForInterrupt() {

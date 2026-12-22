@@ -1,9 +1,19 @@
 #include "EvQueue.h"
+#include "BlueNRG1.h"
 #include "CriticalSection.h"
+#include "Com.h"
+
+#include "ble_status.h"
+#include "core_cmFunc.h"
 #include "core_cmInstr.h"
 #include "hal_types.h"
+#include "bluenrg1_stack.h"
+#include "sleep.h"
+#include "bluenrg1_api.h"
 
 #include <stdint.h>
+
+#define EV_QUEUE_VTIMER 0
 
 /// The current implementation uses systick as step value
 /// Timers should be used instead, but using the timers
@@ -44,6 +54,13 @@ static uint32_t        g_reinsert_prio;
 static uint32_t        g_reinsert_expire_time;
 static uint32_t        g_reinsert_id;
 
+static uint32_t        g_last_timestamp;
+static BOOL            g_is_timer_running;
+
+uint32_t EvQueue_GetTimestamp() {
+    return HAL_VTimerGetCurrentTime_sysT32();
+}
+
 void EvQueue_DoNothingCallback(EvQueue_EventCallbackUserData _) {
     //
 }
@@ -75,6 +92,9 @@ void EvQueue_Init() {
     g_reinsert_prio = 0;
     g_reinsert_expire_time = 0;
 
+    g_is_timer_running = FALSE;
+    g_last_timestamp = HAL_VTimerGetCurrentTime_sysT32();
+
     __DSB();
 
     g_is_init = TRUE;
@@ -88,7 +108,8 @@ BOOL EvQueue_IsInit() {
 
 /// Call following functions in a critical section
 
-void EvQueue_SubtractElapsedTime(uint32_t _elapsed) {
+void EvQueue_SubtractElapsedTime() {
+    uint32_t _elapsed = HAL_VTimerDiff_ms_sysT32(EvQueue_GetTimestamp(), g_last_timestamp);
     EvQueue_Event* curr_event = g_event_used_list;
     while (NULL != curr_event) {
         if(curr_event->ev_rem_time < _elapsed) { // This should never happen
@@ -99,6 +120,7 @@ void EvQueue_SubtractElapsedTime(uint32_t _elapsed) {
         
         curr_event = curr_event->ev_next;
     }
+    g_last_timestamp += _elapsed;
 }
 
 EvQueue_Event* EvQueue_PopFreeSlot() {
@@ -187,6 +209,32 @@ BOOL EvQueue_ContainsID(EvQueue_EventID _ev_id) {
     return FALSE;
 }
 
+void EvQueue_StartTimer(uint32_t _elapsed) {
+    if(g_is_timer_running) {
+        return;
+    }
+    if(BLE_STATUS_SUCCESS != HAL_VTimerStart_ms(EV_QUEUE_VTIMER, (int32_t)_elapsed)) {
+        while (TRUE) {}
+    }
+    g_is_timer_running = TRUE;
+}
+
+void EvQueue_StopTimer() {
+    if(!g_is_timer_running) {
+        return;
+    }
+    HAL_VTimer_Stop(EV_QUEUE_VTIMER);
+    g_is_timer_running = FALSE;
+}
+
+void EvQueue_RescheduleTimer() {
+    EvQueue_StopTimer();
+    if(NULL != g_event_used_list) {
+        EvQueue_SubtractElapsedTime();
+        EvQueue_StartTimer(g_event_used_list->ev_rem_time);
+    }
+}
+
 ///////////////////////////////////////////////////////////////////
 
 void EvQueue_Step() {
@@ -196,7 +244,7 @@ void EvQueue_Step() {
 
     CRITICAL_SECTION_BEGIN();
 
-    EvQueue_SubtractElapsedTime(1);
+    EvQueue_SubtractElapsedTime();
 
     while (TRUE) {
         if(NULL == g_event_used_list) {
@@ -222,6 +270,10 @@ void EvQueue_Step() {
         } else {
             break;
         }
+    }
+
+    if(NULL != g_event_used_list) {
+        EvQueue_StartTimer(g_event_used_list->ev_rem_time);
     }
 
     CRITICAL_SECTION_END();
@@ -251,6 +303,17 @@ EvQueue_EventID EvQueue_InsertEvent(uint32_t _elapsed_time, uint32_t _priority, 
 
     CRITICAL_SECTION_END();
 
+    // Assume that HAL_VTimerStart_* use their own critical
+    // section, which does not take into account which
+    // interrupts we are using. If the virtual timer
+    // uses a hw timer as backend, it won't work
+    EvQueue_RescheduleTimer();
+
+    // HAL_VTimerStart_* only inserts the expire time
+    // in a list, it does not actually start the 
+    // hw timer. Force timer start
+    BTLE_StackTick();
+
     return new_id;
 }
 
@@ -263,6 +326,9 @@ EvQueue_EventID EvQueue_ReInsertEvent(uint32_t _elapsed_time, uint32_t _priority
     g_reinsert_expire_time = _elapsed_time;
     g_event_reinserted = TRUE;
     g_reinsert_id = g_curr_ev_id + 1;
+
+    // No need to reschedule, already done by
+    // EvQueue_Step
 
     return g_reinsert_id;
 }
@@ -305,6 +371,13 @@ BOOL EvQueue_RemoveEvent(EvQueue_EventID _ev_id) {
     EvQueue_PushFreeSlot(curr_slot);
 
     CRITICAL_SECTION_END();
+
+    EvQueue_RescheduleTimer();
+
+    // HAL_VTimerStart_* only inserts the expire time
+    // in a list, it does not actually start the 
+    // hw timer. Force timer start
+    BTLE_StackTick();
     
     return TRUE;
 }
@@ -313,13 +386,6 @@ EvQueue_WaitResult EvQueue_WaitEvent(EvQueue_EventID _ev_id) {
     if(!g_is_init) {
         return EV_QUEUE_NOT_INIT;
     }
-
-    // The following is OK. 
-    // We assume the SYSTICK interrupt to be active,
-    // so even if we miss an IRQ between EvQueue_ContainsID
-    // and WaitForInterrupt, we will still be woken up
-    // by the next interrupt. This may result in overshooting
-    // the event expiration by one SYSTICK, but that is ok
 
     CRITICAL_SECTION_BEGIN();
     BOOL has_event = EvQueue_ContainsID(_ev_id);
@@ -330,7 +396,9 @@ EvQueue_WaitResult EvQueue_WaitEvent(EvQueue_EventID _ev_id) {
     }
 
     while (has_event) {
-        WaitForInterrupt();
+        BlueNRG_Sleep(SLEEPMODE_CPU_HALT, 0, 0);
+        BTLE_StackTick();
+        
         // Someone woke us up, 
         // verify if the event has been
         // removed
@@ -369,7 +437,8 @@ EvQueue_WaitResult EvQueue_WaitEventOrTimeout(EvQueue_EventID _ev_id, uint32_t _
     CRITICAL_SECTION_END();
 
     while (has_event && has_dummy_id) {
-        WaitForInterrupt();
+        BlueNRG_Sleep(SLEEPMODE_CPU_HALT, 0, 0);
+        BTLE_StackTick();
         // Someone woke us up, 
         // verify if the event has been
         // removed
@@ -407,7 +476,8 @@ EvQueue_WaitResult EvQueue_WaitNextEvent() {
     CRITICAL_SECTION_END();
 
     while (TRUE) {
-        WaitForInterrupt();
+        BlueNRG_Sleep(SLEEPMODE_CPU_HALT, 0, 0);
+        BTLE_StackTick();
 
         CRITICAL_SECTION_BEGIN();
         if(!EvQueue_ContainsID(first_event)) { // Event probably expired, we can return
@@ -423,4 +493,18 @@ EvQueue_WaitResult EvQueue_WaitNextEvent() {
     CRITICAL_SECTION_END();
 
     return EV_QUEUE_SUCCESS;
+}
+
+void HAL_VTimerTimeoutCallback(uint8_t _timerNum) {
+    if(EV_QUEUE_VTIMER == _timerNum) {
+        g_is_timer_running = FALSE;
+        EvQueue_Step();
+    }
+}
+
+SleepModes App_SleepMode_Check(SleepModes _sleepMode) {
+    if(!COM_IsSendIdle()) {
+        return SLEEPMODE_CPU_HALT;
+    }
+    return _sleepMode;
 }

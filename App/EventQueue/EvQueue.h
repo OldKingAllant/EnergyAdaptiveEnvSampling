@@ -58,4 +58,6 @@ EvQueue_WaitResult EvQueue_WaitNextEvent();
 /// Use this for signal-only events
 void EvQueue_DoNothingCallback(EvQueue_EventCallbackUserData _);
 
+uint32_t EvQueue_GetTimestamp();
+
 #endif

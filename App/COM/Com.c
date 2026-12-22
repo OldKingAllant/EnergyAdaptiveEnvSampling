@@ -1,6 +1,7 @@
 #include "Com.h"
 #include "CriticalSection.h"
 #include "EvQueue.h"
+#include "StringFormat.h"
 
 #include "BlueNRG1.h"
 #include "BlueNRG1_gpio.h"
@@ -13,6 +14,7 @@
 #include <stddef.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdarg.h>
 
 ///////////////////////////////////////////////////
 
@@ -335,6 +337,23 @@ COM_Error COM_PutcAsync(uint8_t _byte) {
 
 COM_Error COM_Putc(uint8_t _byte) {
     return COM_Puts((const uint8_t*)&_byte, 1);
+}
+
+char _g_COM_buffer[256] = {};
+int COM_Printf(const char* fmt, ...) {
+    va_list params;
+    va_start(params, fmt);
+    
+    int written = FORMAT_vSnPrintf(_g_COM_buffer, sizeof(_g_COM_buffer), fmt, params);
+    va_end(params);
+
+    if(written < 0 || written > sizeof(_g_COM_buffer)) {
+        return -1;
+    }
+
+    COM_Puts((uint8_t*)_g_COM_buffer, written);
+
+    return 0;
 }
 
 /////////////////////////////////////////////////////////////////////

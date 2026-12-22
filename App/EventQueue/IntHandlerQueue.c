@@ -50,12 +50,12 @@ void GPIO_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_GPIO); }
 void NVM_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_NVM); }
 void UART_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_UART); }
 void SPI_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_SPI); }
-void MFT1A_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_TIMER_1A); }
-void MFT1B_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_TIMER_1B); }
-void MFT2A_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_TIMER_2A); }
-void MFT2B_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_TIMER_2B); }
+//void MFT1A_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_TIMER_1A); }
+//void MFT1B_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_TIMER_1B); }
+//void MFT2A_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_TIMER_2A); }
+//void MFT2B_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_TIMER_2B); }
 void RTC_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_RTC); }
-void WDG_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_WATCHDOG); }
+//void WDG_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_WATCHDOG); }
 void ADC_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_ADC); }
 void I2C2_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_I2C2); }
 void I2C1_Handler(void) { IntHandlerQueue_HandleInterrupt(INT_HANDLER_I2C1); }
