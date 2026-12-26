@@ -156,6 +156,12 @@ void IntHandlerQueue_InsertUsedSlot(IntHandlerQueue_SupportedIRQs _irq_type, Int
         return;
     }
 
+    if(chain->used_list == curr_slot) {
+        IntHandlerQueue_Handler* old_head = chain->used_list;
+        chain->used_list = _slot;
+        _slot->handler_next = old_head;
+    }
+
     prev_slot->handler_next = _slot;
     _slot->handler_next = curr_slot;
 }

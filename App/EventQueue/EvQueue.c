@@ -177,6 +177,13 @@ void EvQueue_InsertUsedSlot(EvQueue_Event* _slot) {
         prev_slot->ev_next = _slot;
         return;
     }
+    if(g_event_used_list == curr_slot) {
+        // Put at list head
+        EvQueue_Event* old_head = g_event_used_list;
+        g_event_used_list = _slot;
+        g_event_used_list->ev_next = old_head;
+        return;
+    }
     prev_slot->ev_next = _slot;
     _slot->ev_next = curr_slot;
 }
@@ -398,6 +405,18 @@ EvQueue_WaitResult EvQueue_WaitEvent(EvQueue_EventID _ev_id) {
     while (has_event) {
         BlueNRG_Sleep(SLEEPMODE_CPU_HALT, 0, 0);
         BTLE_StackTick();
+
+        // You may be wondering why we aren't
+        // using SLEEPMODE_WAKETIMER. Well,
+        // it simply does NOT work. 
+        // I attempted almost everything to make
+        // it work, but it simply doesn't work.
+        // I even stripped the main to the most basic
+        // test for a sleep/connect loop and
+        // the master would always go in timeout.
+        // For some reason, as long as the advertisement
+        // is in progress, the sleep function works
+        // somewhat
         
         // Someone woke us up, 
         // verify if the event has been

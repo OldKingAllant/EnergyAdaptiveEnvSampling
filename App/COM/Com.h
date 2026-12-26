@@ -125,7 +125,7 @@ COM_Error COM_PutcAsync(uint8_t _byte);
 
 COM_Error COM_Putc(uint8_t _byte);
 
-int COM_Printf(const char* fmt, ...);
+int COM_Printf(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 
 #endif
 

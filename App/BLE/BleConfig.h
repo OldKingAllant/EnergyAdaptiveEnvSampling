@@ -34,7 +34,7 @@ NO_INIT_SECTION(uint8_t stacklib_stored_device_id_data[56], ".noinit.stacklib_st
 /// I think this means to global number of attributes
 /// (sum for each service). For now only the temperature + humidity
 /// and their value + descriptor, maybe I'll add a timestamp
-#define NUM_APP_GATT_ATTRIBUTES 6
+#define NUM_APP_GATT_ATTRIBUTES 9
 
 /* Number of GATT attributes needed for the sensor demo. */
 #define NUM_GATT_ATTRIBUTES     (DEFAULT_NUM_GATT_ATTRIBUTES + NUM_APP_GATT_ATTRIBUTES)
@@ -94,10 +94,10 @@ NO_INIT(uint32_t dyn_alloc_a[TOTAL_BUFFER_SIZE(NUM_LINKS,NUM_GATT_ATTRIBUTES,NUM
 #else
 
 /* Sleep clock accuracy in Slave mode */
-#define SLAVE_SLEEP_CLOCK_ACCURACY 500
+#define SLAVE_SLEEP_CLOCK_ACCURACY 100
 
 /* Sleep clock accuracy in Master mode */
-#define MASTER_SLEEP_CLOCK_ACCURACY MASTER_SCA_500ppm
+#define MASTER_SLEEP_CLOCK_ACCURACY MASTER_SCA_100ppm
 
 #endif
 

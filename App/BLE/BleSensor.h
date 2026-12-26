@@ -13,6 +13,9 @@ BOOL BleSensor_UpdateTemperature(int16_t _t);
 BOOL BleSensor_UpdateHumidity(uint16_t _h);
 
 BOOL BleSensor_IsConnected();
+BOOL BleSensor_SetConnectable();
+
+void BleSensor_Tick();
 
 #endif
 

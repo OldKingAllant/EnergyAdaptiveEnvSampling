@@ -9,3 +9,6 @@ temp_files
 stlink-gdb-server
 FormatTests/.vs
 FormatTests/out
+Dashboard/.vs
+Dashboard/.vscode
+Dashboard/out
