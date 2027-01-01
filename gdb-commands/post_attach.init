@@ -1,9 +1,12 @@
 
 
 define init_attach
-    monitor reset
-    load 
-    monitor reset
+    set $reset_on_attach = $arg2
+    if $reset_on_attach == 1
+        monitor reset
+        load 
+        monitor reset
+    end
 
     set *0xE0042004 = (*0xE0042004) | 0x7
 
@@ -21,14 +24,8 @@ define init_attach
         print "Flash already the same as bin file"
     else 
         print "Flash differs"
+        print "Reprogram flash, otherwise there will be a mismatch between source/elf and actual flash memory"
     end
 
     source ./temp_files/program_crc.gdb
-
-    #init_loader
-    #checksum_flash 0 $file_size 0
-    #shell sleep 1
-    #break *($loader_fallback_begin + 4)
-    
-    #mass_erase
 end

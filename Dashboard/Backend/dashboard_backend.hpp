@@ -20,7 +20,8 @@ namespace backend {
         BLUETOOTH_OFF,
         BLUETOOTH_NO_ADAPTERS,
         NOT_CONNECTED,
-        TIMEOUT
+        TIMEOUT,
+        SERVICE_UNAVAILABLE
     };
 
     enum class SensorCommandType {
@@ -29,7 +30,17 @@ namespace backend {
         GET_TEMP_NOTIFY_ENABLE,
         GET_HUM_NOTIFY_ENABLE,
         SET_TEMP_NOTIFY_ENABLE,
-        SET_HUM_NOTIFY_ENABLE
+        SET_HUM_NOTIFY_ENABLE,
+        READ_IS_PLUGGED,
+        READ_BATTERY_LEVEL,
+        GET_PLUGGED_NOTIFY_ENABLE,
+        GET_BATTERY_NOTIFY_ENABLE,
+        SET_PLUGGED_NOTIFY_ENABLE,
+        SET_BATTERY_NOTIFY_ENABLE,
+        GET_UART_ENABLE,
+        SET_UART_ENABLE,
+        GET_DEEP_SLEEP_DISABLE,
+        SET_DEEP_SLEEP_DISABLE
     };
 
     struct SensorCommand {
@@ -46,12 +57,31 @@ namespace backend {
         SET_HUM_NOTIFY_RESPONSE,
         TEMP_NOTIFY,
         HUM_NOTIFY,
-        INVALID_COMMAND
+        IS_PLUGGED_RESPONSE,
+        IS_PLUGGED_NOTIFY,
+        BATTERY_RESPONSE,
+        BATTERY_NOTIFY,
+        GET_PLUGGED_NOTIFY_RESPONSE,
+        SET_PLUGGED_NOTIFY_RESPONSE,
+        GET_BATTERY_NOTIFY_RESPONSE,
+        SET_BATTERY_NOTIFY_RESPONSE,
+        GET_UART_ENABLE_RESPONSE,
+        SET_UART_ENABLE_RESPONSE,
+        GET_DEEP_SLEEP_DISABLE_RESPONSE,
+        SET_DEEP_SLEEP_DISABLE_RESPONSE,
+        INVALID_COMMAND,
+        SERVICE_UNAVAILABLE,
+        GENERIC_ERROR
     };
 
     struct SensorResponse {
         SensorResponseType type;
         uint32_t           data;
+    };
+
+    enum class SensorOptionalServices {
+        BATTERY,
+        DEBUG
     };
 
     class Sensor {
@@ -62,6 +92,7 @@ namespace backend {
         Sensor& operator=(Sensor&& _other) = delete;
 
         void Start(SimpleBLE::Adapter& _adapter);
+        void Start();
         void Stop();
 
         bool IsConnected() const {
@@ -69,12 +100,14 @@ namespace backend {
         }
 
         bool IsRunning() const {
-            return m_sensor_thread.joinable();
+            return m_thread_running.load();
         }
 
         std::optional<SensorError> PushCommand(SensorCommand _cmd);
         std::expected<SensorResponse, SensorError> AwaitResponse(size_t _ms);
         std::expected<std::optional<SensorResponse>, SensorError> GetResponseNonblocking();
+
+        bool HasOptionalService(SensorOptionalServices _service);
 
         ~Sensor();
 
@@ -90,29 +123,54 @@ namespace backend {
 
         void SensorThread(SimpleBLE::Adapter _adapter, std::stop_token _tok);
         void ProcessCommands();
+        void ProcessOptionalServiceCommand(SensorCommand _cmd);
 
-        void ReadTemp();
-        void ReadHum();
+        template <typename Ty>
+        void PerformRead(std::string const& _service_uuid, 
+            std::string const& _char_uuid, 
+            SensorResponseType _response);
 
-        void GetTempNotifyEnable();
-        void GetHumNotifyEnable();
+        void PerformReadNotifyEnable(std::string const& _service_uuid,
+            std::string const& _char_uuid,
+            SensorResponseType _response);
 
-        void SetTempNotifyEnable(bool _enable);
-        void SetHumNotifyEnable(bool _enable);
+        template <typename Ty>
+        void PerformSetEnableNotify(std::string const& _service_uuid,
+            std::string const& _char_uuid,
+            bool _enable,
+            SensorResponseType _response,
+            SensorResponseType _notify_type);
+
+        template <typename Ty>
+        void PerformWrite(std::string const& _service_uuid,
+            std::string const& _char_uuid,
+            Ty _data,
+            SensorResponseType _response);
 
         void PushResponse(SensorResponse _response);
 
+        void AddOptionalServices();
+
+        /// <summary>
+        /// To be called when the sensor is disconnected
+        /// </summary>
+        
+        void DrainCommandBuffer();
+        void DrainResponseBuffer();
+
     private :
-        std::string                          m_sensor_name;
-        std::jthread                         m_sensor_thread;
-        std::atomic_bool                     m_is_connected;
-        std::mutex                           m_access_mux;
-        std::optional<SimpleBLE::Peripheral> m_handle;
-        std::condition_variable              m_to_sensor_cv;
-        std::condition_variable              m_from_sensor_cv;
-        std::mutex                           m_to_sensor_mux;
-        std::mutex                           m_from_sensor_mux;
-        std::deque<SensorCommand>            m_sensor_cmds;
-        std::deque<SensorResponse>           m_sensor_responses;
+        std::string                           m_sensor_name;
+        std::jthread                          m_sensor_thread;
+        std::atomic_bool                      m_thread_running;
+        std::atomic_bool                      m_is_connected;
+        std::mutex                            m_access_mux;
+        std::optional<SimpleBLE::Peripheral>  m_handle;
+        std::condition_variable               m_to_sensor_cv;
+        std::condition_variable               m_from_sensor_cv;
+        std::mutex                            m_to_sensor_mux;
+        std::mutex                            m_from_sensor_mux;
+        std::deque<SensorCommand>             m_sensor_cmds;
+        std::deque<SensorResponse>            m_sensor_responses;
+        std::vector<SensorOptionalServices>   m_optional_services;
     };
 }

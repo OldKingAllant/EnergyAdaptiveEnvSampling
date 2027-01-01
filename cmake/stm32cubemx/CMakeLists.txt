@@ -9,6 +9,7 @@ set(MX_Defines_Syms
     SMPS_INDUCTOR=SMPS_INDUCTOR_10uH
     BLUENRG_TILE
     BLE_STACK_CONFIGURATION=BLE_STACK_BASIC_CONFIGURATION 
+    CONTEXT_SAVE_V2
     $<$<CONFIG:Debug>:DEBUG>
 )
 
@@ -42,6 +43,7 @@ set(MX_Application_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Util/StackProtection.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Util/StringFormat.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Sensor/HumTempSensor.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../App/Sensor/BatteryLevel.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../App/BLE/BleSensor.c
 )
 
@@ -61,6 +63,7 @@ set(STM32_Drivers_Src
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/BlueNRG1_uart.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/BlueNRG1_i2c.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/BlueNRG1_pka.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/BlueNRG1_Periph_Driver/src/BlueNRG1_adc.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/SDK_Eval_BlueNRG1/src/HTS221.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/hal/src/osal.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../../Library/Bluetooth_LE/src/stack_user_cfg.c

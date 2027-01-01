@@ -112,10 +112,14 @@
 
 #include "bluenrg_x_device.h"
 #include "BluenRG1_flash.h"
+#include "compiler.h"
+#include "core_cmFunc.h"
+#include "core_cmInstr.h"
 #include "misc.h"
 #include "miscutil.h"
 #include "hal_types.h"
 #include "BlueNRG1_sysCtrl.h"
+#include <stdint.h>
 
 #define RESET_WAKE_DEEPSLEEP_REASONS 0x05
 #define CRITICAL_PRIORITY 0
@@ -338,7 +342,18 @@ extern unsigned long _edata2;		/* end address the special ram_preamble defined i
 
 extern int main(void);
 
-void RESET_HANDLER(void)
+/// Use temporary stack for the reset procedure.
+/// This is useless on cold start, but vital
+/// when woken up from sleep. Without this,
+/// the warm start code corrupts my stack,
+/// making continuing the execution what
+/// we usually call "undefined behaviour".
+/// Also, put it in the .noinit section,
+/// otherwise the coldboot code will
+/// automically overwrite its own variables
+ALIGN(4) NO_INIT(volatile uint8_t RESET_STACK[256]);
+
+void RESET_HANDLER_IMPL(void)
 {
   if(__low_level_init()==1)	{
     unsigned long *pulSrc, *pulDest;
@@ -370,6 +385,18 @@ void RESET_HANDLER(void)
   // Call the application's entry point.
   __set_MSP((uint32_t)_INITIAL_SP);
   main();
+}
+
+void RESET_HANDLER(void) {
+  /// Use the statically allocated stack, avoid corrupting the stack.
+  /// Depending on how the bootloader works, something may still be
+  /// written on the main stack, but assuming that that part
+  /// of the stack is never used by my application, it is okay
+  __set_MSP((uint32_t)&RESET_STACK[0] + sizeof(RESET_STACK));
+  __DSB();
+  __ISB();
+  /// Call the true reset handler on the new stack
+  RESET_HANDLER_IMPL();
 }
 
 #endif /* __GNUC__ */

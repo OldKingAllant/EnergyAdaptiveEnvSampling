@@ -9,33 +9,51 @@
 #include <chrono>
 #include <mutex>
 #include <ranges>
+#include <future>
+#include <algorithm>
 
 namespace backend {
-    /* Env. sensing UUID 937F0001-BD92-4EC1-A4C9-62B54EC43193 */
-    static const uint8_t ENV_SERVICE_UUID[16] = {
-        0x93, 0x31, 0xC4, 0x4E, 0xB5, 0x62, 0xC9, 0xA4,
-        0xC1, 0x4E, 0x92, 0xBD, 0x01, 0x00, 0x7F, 0x93,
-    };
+    /// <summary>
+    /// Mandatory services
+    /// </summary>
+    /// 
+    static const std::string ENV_SERVICE_UUID_STR = std::string{ "937F0001-BD92-4EC1-A4C9-62B54EC43193" }
+    | std::views::transform([](char c) {return std::tolower(c); }) | std::ranges::to<std::string>();
 
-    static const std::string ENV_SERVICE_UUID_STR = "937F0001-BD92-4EC1-A4C9-62B54EC43193";
+    static const std::string TEMP_CHAR_UUID_STR = std::string{ "937F0002-BD92-4EC1-A4C9-62B54EC43193" }
+    | std::views::transform([](char c) {return std::tolower(c); }) | std::ranges::to<std::string>();
 
-    /* Temperature char UUID 937F0002-BD92-4EC1-A4C9-62B54EC43193 */
-    static const uint8_t TEMP_CHAR_UUID[16] = {
-        0x93, 0x31, 0xC4, 0x4E, 0xB5, 0x62, 0xC9, 0xA4,
-        0xC1, 0x4E, 0x92, 0xBD, 0x02, 0x00, 0x7F, 0x93,
-    };
-
-    static const std::string TEMP_CHAR_UUID_STR = "937F0002-BD92-4EC1-A4C9-62B54EC43193";
-
-    /* Humidity char UUID 937F0003-BD92-4EC1-A4C9-62B54EC43193 */
-    static const uint8_t HUM_CHAR_UUID[16] = {
-        0x93, 0x31, 0xC4, 0x4E, 0xB5, 0x62, 0xC9, 0xA4,
-        0xC1, 0x4E, 0x92, 0xBD, 0x03, 0x00, 0x7F, 0x93,
-    };
-
-    static const std::string HUM_CHAR_UUID_STR = "937F0003-BD92-4EC1-A4C9-62B54EC43193";
+    static const std::string HUM_CHAR_UUID_STR = std::string{ "937F0003-BD92-4EC1-A4C9-62B54EC43193" }
+    | std::views::transform([](char c) {return std::tolower(c); }) | std::ranges::to<std::string>();
 
     static const std::string CLIENT_CHAR_CONFIG_UUID_STR = "00002902-0000-1000-8000-00805f9b34fb";
+
+    /// Optional services
+
+    static const std::string BATTERY_SERVICE_UUID_STR = std::string{ "F7CD0001-950E-4A19-BCA6-2C0D7E95FC6F" }
+    | std::views::transform([](char c) {return std::tolower(c); }) | std::ranges::to<std::string>();
+
+    static const std::string BATTERY_PLUGGED_UUID_STR = std::string{ "F7CD0002-950E-4A19-BCA6-2C0D7E95FC6F" }
+    | std::views::transform([](char c) {return std::tolower(c); }) | std::ranges::to<std::string>();
+
+    static const std::string BATTERY_LEVEL_UUID_STR = std::string{ "F7CD0003-950E-4A19-BCA6-2C0D7E95FC6F" }
+    | std::views::transform([](char c) {return std::tolower(c); }) | std::ranges::to<std::string>();
+
+    static const std::string DEBUG_SERVICE_UUID_STR = std::string{ "90530001-D702-4D03-9D88-EF034CF1783A" }
+    | std::views::transform([](char c) {return std::tolower(c); }) | std::ranges::to<std::string>();
+
+    static const std::string DEBUG_UART_ENABLE_UUID_STR = std::string{ "90530002-D702-4D03-9D88-EF034CF1783A" }
+    | std::views::transform([](char c) {return std::tolower(c); }) | std::ranges::to<std::string>();
+
+    static const std::string DEBUG_DEEP_SLEEP_DISABLE_UUID_STR = std::string{ "90530003-D702-4D03-9D88-EF034CF1783A" }
+    | std::views::transform([](char c) {return std::tolower(c); }) | std::ranges::to<std::string>();
+
+    static const std::vector OPTIONAL_SERVICES = {
+        std::pair{ SensorOptionalServices::BATTERY, BATTERY_SERVICE_UUID_STR },
+        std::pair{ SensorOptionalServices::DEBUG, DEBUG_SERVICE_UUID_STR }
+    };
+    ///////////////////////////////////////////////////////////////////////////////////////////////////////
+
 
     Sensor::Sensor(std::string const& _name) :
         m_sensor_name{_name},
@@ -48,7 +66,8 @@ namespace backend {
         m_to_sensor_mux{},
         m_from_sensor_mux{},
         m_sensor_cmds{},
-        m_sensor_responses{}
+        m_sensor_responses{},
+        m_optional_services{}
     {
     }
 
@@ -77,12 +96,35 @@ namespace backend {
     }
 
     void Sensor::Start(SimpleBLE::Adapter& _adapter) {
-        if (m_sensor_thread.joinable()) {
+        if (m_thread_running.load()) {
             return;
         }
+        if (m_sensor_thread.joinable()) {
+            // The sensor was disconnected
+            m_sensor_thread.join(); // Stop previous thread
+        }
         m_sensor_thread = std::jthread{ [this, _adapter](std::stop_token _tok) {
+            m_thread_running.store(true);
+            m_thread_running.notify_all();
             this->SensorThread(_adapter, _tok);
+            m_is_connected.store(false);
+            m_optional_services.clear();
+            m_handle = std::nullopt;
+            DrainCommandBuffer();
+            DrainResponseBuffer();
+            m_thread_running.store(false);
+            m_from_sensor_cv.notify_all();
         } };
+        m_thread_running.wait(false);
+    }
+
+    void Sensor::Start() {
+        auto adapters = SimpleBLE::Adapter::get_adapters();
+        if (adapters.empty()) {
+            std::println(std::cout, "[BLUETOOTH] Enabled bluetooth");
+            return;
+        }
+        Start(adapters.front());
     }
 
     void Sensor::Stop() {
@@ -91,7 +133,27 @@ namespace backend {
         }
         m_sensor_thread.get_stop_source().request_stop();
         m_to_sensor_cv.notify_all();
-        m_sensor_thread.join();
+
+        if (!m_thread_running.load()) {
+            m_sensor_thread.join();
+            return;
+        }
+
+        const auto WAIT_TIMEOUT = std::chrono::milliseconds{ 1000 };
+        auto wait_end = std::chrono::high_resolution_clock::now() + WAIT_TIMEOUT;
+
+        std::unique_lock<std::mutex> _lk{ m_from_sensor_mux };
+        m_from_sensor_cv.wait_until(_lk, wait_end, [this]() {return !m_thread_running.load(); });
+
+        auto now = std::chrono::high_resolution_clock::now();
+
+        if (now >= wait_end && m_thread_running.load()) {
+            // Kill it with fire
+            std::exit(0);
+        }
+        else {
+            m_sensor_thread.join();
+        }
     }
 
     void Sensor::SensorThread(SimpleBLE::Adapter _adapter, std::stop_token _tok) {
@@ -136,10 +198,46 @@ namespace backend {
             return;
         }
 
+        auto begin = std::chrono::high_resolution_clock::now();
+        m_handle.value()
+            .set_callback_on_connected([begin]() {
+                auto now = std::chrono::high_resolution_clock::now();
+                auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(now - begin).count();
+                std::println(std::cout, "[BLUETOOTH] connect() callback: elapsed {} ms", elapsed);
+            });
+
         std::println(std::cout, "[BLUETOOTH] Connecting to sensor");
         while (true) {
             try {
-                m_handle.value().connect();
+                std::atomic_bool fut_completed{};
+
+                auto fut = std::async(std::launch::async, [this, &fut_completed]() {
+                    std::exception_ptr eptr{};
+                    try {
+                        m_handle.value().connect();
+                    }
+                    catch (std::exception const& _e) {
+                        eptr = std::current_exception();
+                    }
+                    
+                    std::unique_lock<std::mutex> _lk{m_to_sensor_mux};
+                    m_to_sensor_cv.notify_all();
+                    fut_completed.store(true);
+
+                    if (eptr) {
+                        std::rethrow_exception(eptr);
+                    }
+                });
+
+                std::unique_lock<std::mutex> _lk{ m_to_sensor_mux };
+                m_to_sensor_cv.wait(_lk, [_tok, &fut_completed]() { return _tok.stop_requested() ||
+                    fut_completed.load(); });
+                if (_tok.stop_requested()) {
+                    std::println(std::cout, "[BLUETOOTH] Quit");
+                    return;
+                }
+                fut.wait();
+                fut.get();
                 break;
             } catch (std::exception const& _e) {
                 std::println(std::cout, "[BLUETOOTH] Caught exception while connecting: {}", _e.what());
@@ -148,10 +246,10 @@ namespace backend {
             }
         }
 
-        auto maybe_service = std::ranges::to<std::vector>(m_handle.value().services() | 
+        auto maybe_service = m_handle.value().services() | 
             std::views::filter([](SimpleBLE::Service _service) {
-                return (_service.uuid() | std::views::transform([](char c) {return std::toupper(c); }) | std::ranges::to<std::string>()) == ENV_SERVICE_UUID_STR;
-            }));
+                return _service.uuid() == ENV_SERVICE_UUID_STR;
+            }) | std::ranges::to<std::vector>();
         if (maybe_service.empty()) {
             std::println(std::cout, "[BLUETOOTH] Env. sensing service not found");
             return;
@@ -161,17 +259,19 @@ namespace backend {
         for (auto& service : m_handle.value().services()) {
             std::println(std::cout,     "[BLUETOOTH] Service {}", service.uuid());
             for (auto& _char : service.characteristics()) {
-                std::println(std::cout, "----------- Char: {} ----------", _char.uuid());
+                std::println(std::cout, "            Char: {}", _char.uuid());
                 auto capabilities = _char.capabilities();
                 for (auto idx = 0; idx < capabilities.size(); idx++) {
-                    std::println(std::cout, "Capability {} : {}", idx, capabilities[idx]);
+                    std::println(std::cout, "            Capability {} : {}", idx, capabilities[idx]);
                 }
                 auto descriptors = _char.descriptors();
                 for(auto idx = 0; idx < descriptors.size(); idx++) {
-                    std::println(std::cout, "Descriptor {} : {}", idx, descriptors[idx].uuid());
+                    std::println(std::cout, "            Descriptor {} : {}", idx, descriptors[idx].uuid());
                 }
             }
         }
+
+        AddOptionalServices();
 
         {
             std::scoped_lock _lk{ this->m_access_mux };
@@ -199,13 +299,12 @@ namespace backend {
                 }
                 catch (std::exception const& _e) {
                     std::println(std::cout, "[BLUETOOTH] Caught exception while processing command : {}", _e.what());
-                    m_is_connected.store(false);
-                    m_from_sensor_cv.notify_all();
+                    PushResponse({ .type = SensorResponseType::GENERIC_ERROR });
                 }
             }
         }
 
-        if (m_is_connected.load()) {
+        if (m_is_connected.load() && m_handle.value().is_connected()) {
             m_handle.value().disconnect();
         }
         std::println(std::cout, "[BLUETOOTH] Disconnected");
@@ -227,104 +326,176 @@ namespace backend {
                 switch (cmd.type)
                 {
                 case SensorCommandType::READ_TEMP:
-                    ReadTemp();
+                    PerformRead<int16_t>(ENV_SERVICE_UUID_STR, TEMP_CHAR_UUID_STR, SensorResponseType::TEMP_VALUE);
                     break;
                 case SensorCommandType::READ_HUM:
-                    ReadHum();
+                    PerformRead<uint16_t>(ENV_SERVICE_UUID_STR, HUM_CHAR_UUID_STR, SensorResponseType::HUM_VALUE);
                     break;
                 case SensorCommandType::GET_TEMP_NOTIFY_ENABLE:
-                    GetTempNotifyEnable();
+                    PerformReadNotifyEnable(ENV_SERVICE_UUID_STR, TEMP_CHAR_UUID_STR, SensorResponseType::GET_TEMP_NOTIFY_RESPONSE);
                     break;
                 case SensorCommandType::GET_HUM_NOTIFY_ENABLE:
-                    GetHumNotifyEnable();
+                    PerformReadNotifyEnable(ENV_SERVICE_UUID_STR, HUM_CHAR_UUID_STR, SensorResponseType::GET_HUM_NOTIFY_RESPONSE);
                     break;
                 case SensorCommandType::SET_TEMP_NOTIFY_ENABLE:
-                    SetTempNotifyEnable((bool)cmd.data);
+                    PerformSetEnableNotify<int16_t>(ENV_SERVICE_UUID_STR, TEMP_CHAR_UUID_STR, 
+                        (bool)cmd.data,
+                        SensorResponseType::SET_TEMP_NOTIFY_RESPONSE,
+                        SensorResponseType::TEMP_NOTIFY);
                     break;
                 case SensorCommandType::SET_HUM_NOTIFY_ENABLE:
-                    SetHumNotifyEnable((bool)cmd.data);
+                    PerformSetEnableNotify<uint16_t>(ENV_SERVICE_UUID_STR, HUM_CHAR_UUID_STR,
+                        (bool)cmd.data,
+                        SensorResponseType::SET_HUM_NOTIFY_RESPONSE,
+                        SensorResponseType::HUM_NOTIFY);
                     break;
-                default:
-                    PushResponse({ .type = SensorResponseType::INVALID_COMMAND });
-                    break;
+                default: {
+                    ProcessOptionalServiceCommand(cmd);
+                } break;
                 }
             }
             _lk.lock();
         }
     }
 
-    void Sensor::ReadTemp() {
-        auto env_service = ENV_SERVICE_UUID_STR | std::views::transform([](char c) {return std::tolower(c); }) | 
-            std::ranges::to<std::string>();
-        auto temp_char = TEMP_CHAR_UUID_STR | std::views::transform([](char c) {return std::tolower(c); }) |
-            std::ranges::to<std::string>();
-        auto response = m_handle.value().read(env_service, temp_char);
-        auto temp = (int32_t)((int16_t)response[0] | ((int16_t)response[1] << 8));
-        PushResponse({ .type = SensorResponseType::TEMP_VALUE, .data = (uint32_t)temp });
+    void Sensor::ProcessOptionalServiceCommand(SensorCommand _cmd) {
+        switch (_cmd.type)
+        {
+        case SensorCommandType::READ_IS_PLUGGED:
+        case SensorCommandType::READ_BATTERY_LEVEL:
+        case SensorCommandType::GET_PLUGGED_NOTIFY_ENABLE:
+        case SensorCommandType::GET_BATTERY_NOTIFY_ENABLE:
+        case SensorCommandType::SET_PLUGGED_NOTIFY_ENABLE:
+        case SensorCommandType::SET_BATTERY_NOTIFY_ENABLE:
+            if (!HasOptionalService(SensorOptionalServices::BATTERY)) {
+                PushResponse({ .type = SensorResponseType::SERVICE_UNAVAILABLE });
+                return;
+            }
+            break;
+        case SensorCommandType::GET_UART_ENABLE:
+        case SensorCommandType::SET_UART_ENABLE:
+        case SensorCommandType::GET_DEEP_SLEEP_DISABLE:
+        case SensorCommandType::SET_DEEP_SLEEP_DISABLE:
+            if (!HasOptionalService(SensorOptionalServices::DEBUG)) {
+                PushResponse({ .type = SensorResponseType::SERVICE_UNAVAILABLE });
+                return;
+            }
+            break;
+        default:
+            PushResponse({ .type = SensorResponseType::INVALID_COMMAND });
+            return;
+        }
+        
+        /*
+        GET_UART_ENABLE,
+        SET_UART_ENABLE,
+        GET_DEEP_SLEEP_DISABLE,
+        SET_DEEP_SLEEP_DISABLE
+        */
+
+        switch (_cmd.type)
+        {
+        case SensorCommandType::READ_IS_PLUGGED:
+            PerformRead<uint8_t>(BATTERY_SERVICE_UUID_STR, BATTERY_PLUGGED_UUID_STR, SensorResponseType::IS_PLUGGED_RESPONSE);
+            break;
+        case SensorCommandType::READ_BATTERY_LEVEL:
+            PerformRead<uint16_t>(BATTERY_SERVICE_UUID_STR, BATTERY_LEVEL_UUID_STR, SensorResponseType::BATTERY_RESPONSE);
+            break;
+        case SensorCommandType::GET_PLUGGED_NOTIFY_ENABLE:
+            PerformReadNotifyEnable(BATTERY_SERVICE_UUID_STR, BATTERY_PLUGGED_UUID_STR, SensorResponseType::GET_PLUGGED_NOTIFY_RESPONSE);
+            break;
+        case SensorCommandType::GET_BATTERY_NOTIFY_ENABLE:
+            PerformReadNotifyEnable(BATTERY_SERVICE_UUID_STR, BATTERY_LEVEL_UUID_STR, SensorResponseType::GET_BATTERY_NOTIFY_RESPONSE);
+            break;
+        case SensorCommandType::SET_PLUGGED_NOTIFY_ENABLE:
+            PerformSetEnableNotify<uint8_t>(BATTERY_SERVICE_UUID_STR, BATTERY_PLUGGED_UUID_STR,
+                (bool)_cmd.data,
+                SensorResponseType::SET_PLUGGED_NOTIFY_RESPONSE,
+                SensorResponseType::IS_PLUGGED_NOTIFY);
+            break;
+        case SensorCommandType::SET_BATTERY_NOTIFY_ENABLE:
+            PerformSetEnableNotify<uint16_t>(BATTERY_SERVICE_UUID_STR, BATTERY_LEVEL_UUID_STR,
+                (bool)_cmd.data,
+                SensorResponseType::SET_BATTERY_NOTIFY_RESPONSE,
+                SensorResponseType::BATTERY_NOTIFY);
+            break;
+        case SensorCommandType::GET_UART_ENABLE:
+            PerformRead<uint8_t>(DEBUG_SERVICE_UUID_STR, DEBUG_UART_ENABLE_UUID_STR, SensorResponseType::GET_UART_ENABLE_RESPONSE);
+            break;
+        case SensorCommandType::SET_UART_ENABLE:
+            PerformWrite(DEBUG_SERVICE_UUID_STR, DEBUG_UART_ENABLE_UUID_STR, (bool)_cmd.data, SensorResponseType::SET_UART_ENABLE_RESPONSE);
+            break;
+        case SensorCommandType::GET_DEEP_SLEEP_DISABLE:
+            PerformRead<uint8_t>(DEBUG_SERVICE_UUID_STR, DEBUG_DEEP_SLEEP_DISABLE_UUID_STR, SensorResponseType::GET_DEEP_SLEEP_DISABLE_RESPONSE);
+            break;
+        case SensorCommandType::SET_DEEP_SLEEP_DISABLE:
+            PerformWrite(DEBUG_SERVICE_UUID_STR, DEBUG_DEEP_SLEEP_DISABLE_UUID_STR, (bool)_cmd.data, SensorResponseType::SET_DEEP_SLEEP_DISABLE_RESPONSE);
+            break;
+        default:
+            break;
+        }
     }
 
-    void Sensor::ReadHum() {
-        auto env_service = ENV_SERVICE_UUID_STR | std::views::transform([](char c) {return std::tolower(c); }) |
-            std::ranges::to<std::string>();
-        auto hum_char = HUM_CHAR_UUID_STR | std::views::transform([](char c) {return std::tolower(c); }) |
-            std::ranges::to<std::string>();
-        auto response = m_handle.value().read(env_service, hum_char);
-        auto hum = ((uint16_t)response[0] | ((uint16_t)response[1] << 8));
-        PushResponse({ .type = SensorResponseType::HUM_VALUE, .data = (uint32_t)hum });
+    template <typename Ty>
+    void Sensor::PerformRead(std::string const& _service_uuid,
+        std::string const& _char_uuid,
+        SensorResponseType _response) {
+        auto response = m_handle.value().read(_service_uuid, _char_uuid);
+        if constexpr (sizeof(Ty) == 2) {
+            auto temp = (int32_t)((Ty)response[0] | ((Ty)response[1] << 8));
+            PushResponse({ .type = _response, .data = (uint32_t)temp });
+        }
+        else if constexpr (sizeof(Ty) == 1) {
+            auto temp = (int32_t)((Ty)response[0]);
+            PushResponse({ .type = _response, .data = (uint32_t)temp });
+        }
     }
 
-    void Sensor::GetTempNotifyEnable() {
-        auto env_service = ENV_SERVICE_UUID_STR | std::views::transform([](char c) {return std::tolower(c); }) |
-            std::ranges::to<std::string>();
-        auto temp_char = TEMP_CHAR_UUID_STR | std::views::transform([](char c) {return std::tolower(c); }) |
-            std::ranges::to<std::string>();
-        auto response = m_handle.value().read(env_service, temp_char, CLIENT_CHAR_CONFIG_UUID_STR);
+    void Sensor::PerformReadNotifyEnable(std::string const& _service_uuid,
+        std::string const& _char_uuid,
+        SensorResponseType _response) {
+        auto response = m_handle.value().read(_service_uuid, _char_uuid, CLIENT_CHAR_CONFIG_UUID_STR);
         auto enable = (uint32_t)response[0] & 1;
-        PushResponse({ .type = SensorResponseType::GET_TEMP_NOTIFY_RESPONSE, .data = (uint32_t)enable });
+        PushResponse({ .type = _response, .data = (uint32_t)enable });
     }
 
-    void Sensor::GetHumNotifyEnable() {
-        auto env_service = ENV_SERVICE_UUID_STR | std::views::transform([](char c) {return std::tolower(c); }) |
-            std::ranges::to<std::string>();
-        auto hum_char = HUM_CHAR_UUID_STR | std::views::transform([](char c) {return std::tolower(c); }) |
-            std::ranges::to<std::string>();
-        auto response = m_handle.value().read(env_service, hum_char, CLIENT_CHAR_CONFIG_UUID_STR);
-        auto enable = (uint32_t)response[0] & 1;
-        PushResponse({ .type = SensorResponseType::GET_HUM_NOTIFY_RESPONSE, .data = (uint32_t)enable });
-    }
-
-    void Sensor::SetTempNotifyEnable(bool _enable) {
-        auto env_service = ENV_SERVICE_UUID_STR | std::views::transform([](char c) {return std::tolower(c); }) |
-            std::ranges::to<std::string>();
-        auto temp_char = TEMP_CHAR_UUID_STR | std::views::transform([](char c) {return std::tolower(c); }) |
-            std::ranges::to<std::string>();
+    template <typename Ty>
+    void Sensor::PerformSetEnableNotify(std::string const& _service_uuid,
+        std::string const& _char_uuid,
+        bool _enable,
+        SensorResponseType _response,
+        SensorResponseType _notify_type) {
         if (!_enable) {
-            m_handle.value().unsubscribe(env_service, temp_char);
+            m_handle.value().unsubscribe(_service_uuid, _char_uuid);
         }
         else {
-            m_handle.value().notify(env_service, temp_char, [this](auto _payload) {
-                auto temp = (int32_t)((int16_t)_payload[0] | ((int16_t)_payload[1] << 8));
-                PushResponse({ .type = SensorResponseType::TEMP_NOTIFY, .data = (uint32_t)temp });
+            m_handle.value().notify(_service_uuid, _char_uuid, [this, _notify_type](auto _payload) {
+                if constexpr (sizeof(Ty) == 2) {
+                    auto value = (int32_t)((Ty)_payload[0] | ((Ty)_payload[1] << 8));
+                    PushResponse({ .type = _notify_type, .data = (uint32_t)value });
+                }
+                else if constexpr(sizeof(Ty) == 1) {
+                    auto value = (int32_t)((Ty)_payload[0]);
+                    PushResponse({ .type = _notify_type, .data = (uint32_t)value });
+                }
             });
         }
-        PushResponse(SensorResponse{ .type = SensorResponseType::SET_TEMP_NOTIFY_RESPONSE, .data = 0x1 });
+        PushResponse(SensorResponse{ .type = _response, .data = 0x1 });
     }
 
-    void Sensor::SetHumNotifyEnable(bool _enable) {
-        auto env_service = ENV_SERVICE_UUID_STR | std::views::transform([](char c) {return std::tolower(c); }) |
-            std::ranges::to<std::string>();
-        auto hum_char = HUM_CHAR_UUID_STR | std::views::transform([](char c) {return std::tolower(c); }) |
-            std::ranges::to<std::string>();
-        if (!_enable) {
-            m_handle.value().unsubscribe(env_service, hum_char);
+    template <typename Ty>
+    void Sensor::PerformWrite(std::string const& _service_uuid,
+        std::string const& _char_uuid,
+        Ty _data,
+        SensorResponseType _response) {
+        SimpleBLE::ByteArray data_bytes{};
+        data_bytes.reserve(sizeof(Ty));
+        auto data_ptr = std::bit_cast<const uint8_t*>(&_data);
+        for (size_t curr_byte = 0; curr_byte < sizeof(Ty); curr_byte++) {
+            data_bytes.push_back(data_ptr[curr_byte]);
         }
-        else {
-            m_handle.value().notify(env_service, hum_char, [this](auto _payload) {
-                auto hum = ((uint16_t)_payload[0] | ((uint16_t)_payload[1] << 8));
-                PushResponse({ .type = SensorResponseType::HUM_NOTIFY, .data = (uint32_t)hum });
-            });
-        }
-        PushResponse(SensorResponse{ .type = SensorResponseType::SET_HUM_NOTIFY_RESPONSE, .data = 0x1 });
+        m_handle.value().write_request(_service_uuid, _char_uuid, data_bytes);
+        PushResponse({ .type = _response, .data = 0x1 });
     }
 
     std::optional<SensorError> Sensor::PushCommand(SensorCommand _cmd) {
@@ -405,6 +576,46 @@ namespace backend {
         }
 
         return std::nullopt;
+    }
+
+    void Sensor::DrainCommandBuffer() {
+        std::unique_lock<std::mutex> _lk{ m_to_sensor_mux };
+        m_sensor_cmds.clear();
+    }
+
+    void Sensor::DrainResponseBuffer() {
+        std::unique_lock<std::mutex> _lk{ m_from_sensor_mux };
+        m_sensor_responses.clear();
+    }
+
+    bool Sensor::HasOptionalService(SensorOptionalServices _service) {
+        if (!m_is_connected.load()) {
+            return false;
+        }
+
+        std::unique_lock _lk{ m_access_mux };
+        return std::find(m_optional_services.cbegin(), m_optional_services.cend(),
+            _service) != m_optional_services.cend();
+    }
+
+    void Sensor::AddOptionalServices() {
+        auto services = m_handle.value().services();
+        std::unique_lock _lk{ m_access_mux };
+
+        for (auto const& [opt_service, opt_uuid] : OPTIONAL_SERVICES) {
+            auto has_service = std::find_if(services.cbegin(), services.cend(),
+                [&opt_uuid](SimpleBLE::Service _service) { return _service.uuid() == opt_uuid; }) !=
+                services.cend();
+            if (has_service) {
+                m_optional_services.push_back(opt_service);
+            }
+        }
+
+        std::println(std::cout, "[BLUETOOTH] Optional service list begin");
+        for (auto [index, service] : std::views::enumerate(m_optional_services)) {
+            std::println(std::cout, "            {}: {}", index, magic_enum::enum_name(service));
+        }
+        std::println(std::cout, "[BLUETOOTH] Optional service list end");
     }
 
     Sensor::~Sensor() {

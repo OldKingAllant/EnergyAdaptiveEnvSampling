@@ -14,7 +14,7 @@ if(WIN32)
     FetchContent_Declare(
         imgui 
         GIT_REPOSITORY https://github.com/ocornut/imgui.git
-        GIT_TAG v1.93.1
+        GIT_TAG b8287e786bd5003f5c9f6e41949a2bf9f66ed819
     )
     FetchContent_MakeAvailable(imgui)
     set(imgui_src_dir ${imgui_SOURCE_DIR})
@@ -45,4 +45,12 @@ if(WIN32)
     
     add_subdirectory("${glad_SOURCE_DIR}/cmake" glad_cmake)
     glad_add_library(glad STATIC REPRODUCIBLE EXCLUDE_FROM_ALL LOADER API gl:core=4.6)
+    ######################################
+    FetchContent_Declare(
+        implot 
+        GIT_REPOSITORY https://github.com/epezent/implot.git
+        GIT_TAG v1.1
+    )
+    FetchContent_MakeAvailable(implot)
+    set(implot_src_dir ${implot_SOURCE_DIR})
 endif()

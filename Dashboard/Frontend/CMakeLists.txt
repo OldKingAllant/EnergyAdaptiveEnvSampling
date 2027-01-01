@@ -14,9 +14,11 @@ target_link_libraries(DashboardFrontend PRIVATE simpleble::simpleble)
 target_link_libraries(DashboardFrontend PRIVATE ImGui)
 target_link_libraries(DashboardFrontend PRIVATE SDL3::SDL3-shared)
 target_link_libraries(DashboardFrontend PRIVATE glad)
+target_link_libraries(DashboardFrontend PRIVATE ImPlot)
 
 target_include_directories(DashboardFrontend PRIVATE ${CMAKE_SOURCE_DIR}/Backend)
 target_include_directories(DashboardFrontend PRIVATE ${imgui_SOURCE_DIR})
+target_include_directories(DashboardFrontend PRIVATE ${implot_SOURCE_DIR})
 
 if(WIN32)
     add_custom_command(TARGET DashboardFrontend POST_BUILD 

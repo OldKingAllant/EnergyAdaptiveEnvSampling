@@ -35,4 +35,7 @@ uint32_t HumTempSensor_GetOdrTimeDelta();
 
 BOOL HumTempSensor_SetOdrLevelFromDelta(int16_t _prev_t, int16_t _new_t);
 
+void HumTempSensor_Stop();
+void HumTempSensor_Start();
+
 #endif

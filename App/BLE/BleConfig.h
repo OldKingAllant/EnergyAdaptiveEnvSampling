@@ -26,15 +26,11 @@ NO_INIT_SECTION(uint8_t stacklib_stored_device_id_data[56], ".noinit.stacklib_st
 #define DEFAULT_NUM_GATT_ATTRIBUTES 9
 
 /* Number of services requests from the sensor demo */
-/// For now we do not consider a battery level service,
-/// only temperature report
-#define NUM_APP_GATT_SERVICES 1
+/// Env sensing + battery + debug
+#define NUM_APP_GATT_SERVICES 3
 
 /* Number of attributes requests from the sensor demo */
-/// I think this means to global number of attributes
-/// (sum for each service). For now only the temperature + humidity
-/// and their value + descriptor, maybe I'll add a timestamp
-#define NUM_APP_GATT_ATTRIBUTES 9
+#define NUM_APP_GATT_ATTRIBUTES 24
 
 /* Number of GATT attributes needed for the sensor demo. */
 #define NUM_GATT_ATTRIBUTES     (DEFAULT_NUM_GATT_ATTRIBUTES + NUM_APP_GATT_ATTRIBUTES)
@@ -50,7 +46,7 @@ NO_INIT_SECTION(uint8_t stacklib_stored_device_id_data[56], ".noinit.stacklib_st
 /* Set supported max value for attribute size: it is the biggest attribute size enabled by the application. */
 #define APP_MAX_ATT_SIZE _MAX_ATT_SIZE
 /// Should be the sum of the size for each attribute
-#define ATT_VALUE_ARRAY_SIZE    (467)
+#define ATT_VALUE_ARRAY_SIZE    (512)
 
 #define MAX_ATT_MTU             (DEFAULT_ATT_MTU) 
 

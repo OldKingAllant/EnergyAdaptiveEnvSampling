@@ -126,3 +126,12 @@ BOOL HumTempSensor_SetOdrLevelFromDelta(int16_t _prev_t, int16_t _new_t) {
     
     return HumTempSensor_SetOdrLevel(HUM_TEMP_ODR_1);
 }
+
+void HumTempSensor_Stop() {
+    HTS221_Set_PowerDownMode(NULL, HTS221_SET);
+}
+
+void HumTempSensor_Start() {
+    HTS221_Set_PowerDownMode(NULL, HTS221_RESET);
+    HTS221_Activate(NULL);
+}

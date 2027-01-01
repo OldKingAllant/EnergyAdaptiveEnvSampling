@@ -1,7 +1,3 @@
-#Nothing works... Maybe we can run a python script which executes the command for us 
-#and creates a GDB script with the proper fucking layout to have the fucking variable
-#as we want it. Alternatively we need to build GDB ourselves with python support enabled
-
 define compare_flash 
     shell python ./python_scripts/run_shell_and_write_gdb_src.py "wc -c $arg0" ./temp_files/gdb.tmp file_size split "0" hex
     source ./temp_files/gdb.tmp

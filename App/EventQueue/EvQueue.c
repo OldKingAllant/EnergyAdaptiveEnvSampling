@@ -26,14 +26,13 @@ typedef struct _EvQueue_Event {
     EvQueue_EventID               ev_id;          // Monotonic incrementing event ID. If it overflows, we may have a problem.
                                                   // Resetting to zero is not possible if there are active events, 
                                                   // since for each event we are giving its ID to the caller.
-                                                  // But probably its fine to do nothings. I think it is extremely
+                                                  // But probably its fine to do nothing. I think it is extremely
                                                   // unlikely that it overflows in the first place and, if it did,
                                                   // that there's still one or more events with the same ids.
     uint32_t                      ev_expire_time; // Initial time set for the event to expire
     uint32_t                      ev_rem_time;    // Remaining steps before expire. We cannot use an absolute time here
                                                   // since it is much more likely than the ev. id to overflow,
-                                                  // which would certainly cause problems (yes, I know that it would overflow
-                                                  // after like )
+                                                  // which would certainly cause problems
     uint32_t                      ev_priority;
     EvQueue_EventCallback         ev_callback;
     EvQueue_EventCallbackUserData ev_userdata;
@@ -109,7 +108,16 @@ BOOL EvQueue_IsInit() {
 /// Call following functions in a critical section
 
 void EvQueue_SubtractElapsedTime() {
-    uint32_t _elapsed = HAL_VTimerDiff_ms_sysT32(EvQueue_GetTimestamp(), g_last_timestamp);
+    uint32_t curr_timestamp = EvQueue_GetTimestamp();
+    
+    uint32_t _elapsed = 0;
+    if(g_last_timestamp > curr_timestamp) {
+        // Overflow
+        // Accumulate remamining steps to overflow + the new counter value
+        _elapsed = HAL_VTimerDiff_ms_sysT32((UINT32_MAX - g_last_timestamp) + 1 + curr_timestamp, 0);
+    } else {
+        _elapsed = HAL_VTimerDiff_ms_sysT32(curr_timestamp, g_last_timestamp);
+    }
     EvQueue_Event* curr_event = g_event_used_list;
     while (NULL != curr_event) {
         if(curr_event->ev_rem_time < _elapsed) { // This should never happen
@@ -120,7 +128,7 @@ void EvQueue_SubtractElapsedTime() {
         
         curr_event = curr_event->ev_next;
     }
-    g_last_timestamp += _elapsed;
+    g_last_timestamp = EvQueue_GetTimestamp();
 }
 
 EvQueue_Event* EvQueue_PopFreeSlot() {
@@ -235,14 +243,19 @@ void EvQueue_StopTimer() {
 }
 
 void EvQueue_RescheduleTimer() {
+    CRITICAL_SECTION_BEGIN();
     EvQueue_StopTimer();
     if(NULL != g_event_used_list) {
         EvQueue_SubtractElapsedTime();
+        CRITICAL_SECTION_END();
         EvQueue_StartTimer(g_event_used_list->ev_rem_time);
     }
+    CRITICAL_SECTION_END();
 }
 
 ///////////////////////////////////////////////////////////////////
+
+#include "Com.h"
 
 void EvQueue_Step() {
     if(!g_is_init) {
@@ -290,6 +303,8 @@ EvQueue_EventID EvQueue_InsertEvent(uint32_t _elapsed_time, uint32_t _priority, 
     if(!g_is_init) {
         return EV_QUEUE_INVALID_EVENT;
     }
+
+    EvQueue_RescheduleTimer();
 
     CRITICAL_SECTION_BEGIN();
 
@@ -389,9 +404,13 @@ BOOL EvQueue_RemoveEvent(EvQueue_EventID _ev_id) {
     return TRUE;
 }
 
-EvQueue_WaitResult EvQueue_WaitEvent(EvQueue_EventID _ev_id) {
+EvQueue_WaitResult EvQueue_WaitEvent(EvQueue_EventID _ev_id, EvQueue_WaitMode _wait_mode) {
     if(!g_is_init) {
         return EV_QUEUE_NOT_INIT;
+    }
+
+    if(EV_QUEUE_WAIT_HALT != _wait_mode && EV_QUEUE_WAIT_SLEEP != _wait_mode) {
+        return EV_QUEUE_INVALID_MODE;
     }
 
     CRITICAL_SECTION_BEGIN();
@@ -403,35 +422,44 @@ EvQueue_WaitResult EvQueue_WaitEvent(EvQueue_EventID _ev_id) {
     }
 
     while (has_event) {
-        BlueNRG_Sleep(SLEEPMODE_CPU_HALT, 0, 0);
+        // Better follow the original structure
+        // of the app. loop shown in the docs:
+        // - Stack tick
+        // - "App" tick
+        // - Sleep
+        // Otherwise the sleep might just
+        // block indefinitely
         BTLE_StackTick();
 
-        // You may be wondering why we aren't
-        // using SLEEPMODE_WAKETIMER. Well,
-        // it simply does NOT work. 
-        // I attempted almost everything to make
-        // it work, but it simply doesn't work.
-        // I even stripped the main to the most basic
-        // test for a sleep/connect loop and
-        // the master would always go in timeout.
-        // For some reason, as long as the advertisement
-        // is in progress, the sleep function works
-        // somewhat
-        
         // Someone woke us up, 
         // verify if the event has been
         // removed
         CRITICAL_SECTION_BEGIN();
         has_event = EvQueue_ContainsID(_ev_id);
         CRITICAL_SECTION_END();
-    }
 
+        if(!has_event) {
+            break;
+        }
+        
+        if(EV_QUEUE_WAIT_HALT == _wait_mode) {
+            BlueNRG_Sleep(SLEEPMODE_CPU_HALT, 0, 0);
+        }
+        else if(EV_QUEUE_WAIT_SLEEP == _wait_mode) {
+            BlueNRG_Sleep(SLEEPMODE_WAKETIMER, 0, 0);
+        }
+    }
+    
     return EV_QUEUE_SUCCESS;
 }
 
-EvQueue_WaitResult EvQueue_WaitEventOrTimeout(EvQueue_EventID _ev_id, uint32_t _timeout) {
+EvQueue_WaitResult EvQueue_WaitEventOrTimeout(EvQueue_EventID _ev_id, uint32_t _timeout, EvQueue_WaitMode _wait_mode) {
     if(!g_is_init) {
         return EV_QUEUE_NOT_INIT;
+    }
+
+    if(EV_QUEUE_WAIT_HALT != _wait_mode && EV_QUEUE_WAIT_SLEEP != _wait_mode) {
+        return EV_QUEUE_INVALID_MODE;
     }
 
     CRITICAL_SECTION_BEGIN();
@@ -456,8 +484,8 @@ EvQueue_WaitResult EvQueue_WaitEventOrTimeout(EvQueue_EventID _ev_id, uint32_t _
     CRITICAL_SECTION_END();
 
     while (has_event && has_dummy_id) {
-        BlueNRG_Sleep(SLEEPMODE_CPU_HALT, 0, 0);
         BTLE_StackTick();
+
         // Someone woke us up, 
         // verify if the event has been
         // removed
@@ -465,6 +493,17 @@ EvQueue_WaitResult EvQueue_WaitEventOrTimeout(EvQueue_EventID _ev_id, uint32_t _
         has_event = EvQueue_ContainsID(_ev_id);
         has_dummy_id = EvQueue_ContainsID(dummy_id);
         CRITICAL_SECTION_END();
+
+        if(!has_event || !has_dummy_id) {
+            break;
+        }
+
+        if(EV_QUEUE_WAIT_HALT == _wait_mode) {
+            BlueNRG_Sleep(SLEEPMODE_CPU_HALT, 0, 0);
+        }
+        else if(EV_QUEUE_WAIT_SLEEP == _wait_mode) {
+            BlueNRG_Sleep(SLEEPMODE_WAKETIMER, 0, 0);
+        }
     }
 
     if(has_event && !has_dummy_id) {
@@ -481,9 +520,13 @@ EvQueue_WaitResult EvQueue_WaitEventOrTimeout(EvQueue_EventID _ev_id, uint32_t _
     return EV_QUEUE_SUCCESS;
 }
 
-EvQueue_WaitResult EvQueue_WaitNextEvent() {
+EvQueue_WaitResult EvQueue_WaitNextEvent(EvQueue_WaitMode _wait_mode) {
     if(!g_is_init) {
         return EV_QUEUE_NOT_INIT;
+    }
+
+    if(EV_QUEUE_WAIT_HALT != _wait_mode && EV_QUEUE_WAIT_SLEEP != _wait_mode) {
+        return EV_QUEUE_INVALID_MODE;
     }
 
     CRITICAL_SECTION_BEGIN();
@@ -495,7 +538,6 @@ EvQueue_WaitResult EvQueue_WaitNextEvent() {
     CRITICAL_SECTION_END();
 
     while (TRUE) {
-        BlueNRG_Sleep(SLEEPMODE_CPU_HALT, 0, 0);
         BTLE_StackTick();
 
         CRITICAL_SECTION_BEGIN();
@@ -507,6 +549,13 @@ EvQueue_WaitResult EvQueue_WaitNextEvent() {
         // Make sure that we are waiting for the event at the top
         first_event = g_event_used_list->ev_id;
         CRITICAL_SECTION_END();
+
+        if(EV_QUEUE_WAIT_HALT == _wait_mode) {
+            BlueNRG_Sleep(SLEEPMODE_CPU_HALT, 0, 0);
+        }
+        else if(EV_QUEUE_WAIT_SLEEP == _wait_mode) {
+            BlueNRG_Sleep(SLEEPMODE_WAKETIMER, 0, 0);
+        }
     }
 
     CRITICAL_SECTION_END();
